@@ -590,7 +590,8 @@ fn format(preset: i32, quality: i32, exact: &Exact, s: &Settings) -> Vec<String>
     } else if exact.gif {
         add(&["-S", "res:480"]);
     } else if exact.fit > 0 && preset != 2 {
-        add(&["-S", "res:1080"]);
+        // Chats play MP4 files.
+        add(&["-S", "res:1080,vcodec:h264,acodec:aac", "--merge-output-format", "mp4", "--remux-video", "mp4"]);
     } else if preset == 2 {
         let quality = quality.clamp(0, 3) as usize;
         add(&["-x", "--audio-format", ["mp3", "m4a", "best"][s.audio as usize], "--audio-quality", ["0", "192K", "128K", "64K"][quality]]);

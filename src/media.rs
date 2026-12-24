@@ -3,7 +3,7 @@
 use crate::{queue::lines, tools};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::{fs, thread};
 
 pub fn ffmpeg() -> Result<Command, String> {
@@ -167,11 +167,15 @@ pub fn export(input: &Path, output: &Path, e: &Edit, report: &dyn Fn(f32), cance
     }
 
     let partial = output.with_extension(format!("part.{}", extension(e.kind)));
-    let log = std::env::temp_dir().join(format!("tabrip-{}", std::process::id()));
+    // x264 cannot read a path with the colon of a Windows drive, so it gets only a name in the temporary folder.
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    let log = format!("tabrip-{}-{}", std::process::id(), COUNT.fetch_add(1, Relaxed));
+    let (input, partial) = (&std::path::absolute(input).unwrap_or(input.into()), std::path::absolute(&partial).unwrap_or(partial));
     let passes = if rate.is_some() { 2 } else { 1 };
     let mut result = Ok(());
     for pass in 1..=passes {
         let mut c = ffmpeg()?;
+        c.current_dir(std::env::temp_dir());
         for (a, b) in &keep {
             c.args(["-ss", &format!("{a:.3}"), "-t", &format!("{:.3}", b - a), "-i"]).arg(input);
         }
@@ -212,7 +216,7 @@ pub fn export(input: &Path, output: &Path, e: &Edit, report: &dyn Fn(f32), cance
         }
     }
     for end in ["-0.log", "-0.log.mbtree"] {
-        let _ = fs::remove_file(format!("{}{end}", log.display()));
+        let _ = fs::remove_file(std::env::temp_dir().join(format!("{log}{end}")));
     }
     let result = result.and_then(|_| {
         let size = fs::metadata(&partial).map(|m| m.len()).unwrap_or(0);

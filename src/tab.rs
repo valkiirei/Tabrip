@@ -141,7 +141,11 @@ mod win {
     struct Seen {
         title: String,
         tab: Option<Tab>,
+        /// The address bar. A new read of it is quick, and a new search for it is slow.
+        bar: Option<IUIAutomationElement>,
         when: Instant,
+        /// How many searches in a row found nothing.
+        misses: u32,
     }
 
     pub struct Watcher {
@@ -173,13 +177,20 @@ mod win {
                 }
                 let id = hwnd.0 as isize;
                 // The address bar is slow to read, so read it only when the title changes.
-                // If there was no address, try again after some seconds.
+                // If there was no address, try again after some seconds, and wait longer each time.
                 let fresh = |s: &Seen| {
-                    s.title == title && (s.tab.is_some() || s.when.elapsed() < Duration::from_secs(4))
+                    s.title == title && (s.tab.is_some() || s.when.elapsed() < Duration::from_secs(4 << s.misses.min(4)))
                 };
                 let seen = match old.remove(&id) {
                     Some(s) if fresh(&s) => s,
-                    _ => Seen { tab: self.address(hwnd, &title), title, when: Instant::now() },
+                    old => {
+                        let (bar, misses) = old.map_or((None, 0), |s| (s.bar, if s.title == title { s.misses } else { 0 }));
+                        let known = bar.and_then(|b| read(&b, &title).map(|t| (t, b)));
+                        let found = known.or_else(|| self.address(hwnd, &title));
+                        let misses = if found.is_some() { 0 } else { misses + 1 };
+                        let (tab, bar) = found.unzip();
+                        Seen { title, tab, bar, when: Instant::now(), misses }
+                    }
                 };
                 let tab = seen.tab.clone();
                 self.seen.insert(id, seen);
@@ -190,7 +201,7 @@ mod win {
             None
         }
 
-        fn address(&self, hwnd: HWND, title: &str) -> Option<Tab> {
+        fn address(&self, hwnd: HWND, title: &str) -> Option<(Tab, IUIAutomationElement)> {
             unsafe {
                 let window = self.uia.ElementFromHandle(hwnd).ok()?;
                 // Start below the window. Its siblings are the windows of other programs.
@@ -208,11 +219,8 @@ mod win {
                     }
                     // Firefox reports its address bar as a combo box.
                     if kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId {
-                        let value = el
-                            .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
-                            .and_then(|p| p.CurrentValue());
-                        if let Some(tab) = value.ok().and_then(|v| Tab::new(title, &v.to_string())) {
-                            return Some(tab);
+                        if let Some(tab) = read(&el, title) {
+                            return Some((tab, el));
                         }
                     }
                     if let Ok(next) = self.walker.GetNextSiblingElement(&el) {
@@ -225,6 +233,13 @@ mod win {
                 None
             }
         }
+    }
+
+    fn read(bar: &IUIAutomationElement, title: &str) -> Option<Tab> {
+        let value = unsafe {
+            bar.GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId).and_then(|p| p.CurrentValue())
+        };
+        Tab::new(title, &value.ok()?.to_string())
     }
 
     fn windows_front_to_back() -> Vec<HWND> {

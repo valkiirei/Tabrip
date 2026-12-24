@@ -80,7 +80,7 @@ Turn on **Advanced mode** in Settings to set the codec, file type, resolution, f
 - The app reads the first 2000 videos of a playlist.
 - The preview is for YouTube only.
 - The app cannot download all open tabs at once. Browsers show only the address of the active tab.
-- The app is in English only.
+- The app is in English, Spanish and French. A native speaker did not check the Spanish and French texts yet.
 - When you close the app, active downloads pause. To continue, open the Queue tab and resume them.
 
 ## How tab detection works

@@ -1,0 +1,932 @@
+msgid ""
+msgstr ""
+"Language: es\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+msgid "60 seconds or less, without sound"
+msgstr "60 segundos o menos, sin sonido"
+
+msgid "A folder for each channel"
+msgstr "Una carpeta para cada canal"
+
+msgid "A folder for each playlist"
+msgstr "Una carpeta para cada lista"
+
+msgid "Accent"
+msgstr "Color"
+
+msgid "Accent, amber"
+msgstr "Color, ámbar"
+
+msgid "Accent, blue"
+msgstr "Color, azul"
+
+msgid "Accent, green"
+msgstr "Color, verde"
+
+msgid "Accent, neutral"
+msgstr "Color, neutro"
+
+msgid "Accent, rose"
+msgstr "Color, rosa"
+
+msgid "Accent, violet"
+msgstr "Color, violeta"
+
+msgid "Add English subtitles"
+msgstr "Añadir subtítulos en inglés"
+
+msgid "Add details to files"
+msgstr "Añadir datos a los archivos"
+
+msgid "Added to queue"
+msgstr "Añadido a la cola"
+
+msgid "Advanced"
+msgstr "Avanzado"
+
+msgid "Advanced mode"
+msgstr "Modo avanzado"
+
+msgid "All the quality that the site has"
+msgstr "Toda la calidad que tiene el sitio"
+
+msgid "Also puts the number of each video in its file name"
+msgstr "También pone el número de cada vídeo en su nombre"
+
+msgid "Also resets the look of the app"
+msgstr "También restablece el aspecto de la app"
+
+msgid "Also save each chapter as a file"
+msgstr "Guardar también cada capítulo en un archivo"
+
+msgid "Also uses automatic subtitles"
+msgstr "También usa los subtítulos automáticos"
+
+msgid "Animation"
+msgstr "Animación"
+
+msgid "Any"
+msgstr "Todas"
+
+msgid "App"
+msgstr "App"
+
+msgid "Artist, title and a square cover"
+msgstr "Artista, título y una portada cuadrada"
+
+msgid "Audio"
+msgstr "Audio"
+
+msgid "Audio format"
+msgstr "Formato de audio"
+
+msgid "Audio quality"
+msgstr "Calidad de audio"
+
+msgid "Auto"
+msgstr "Auto"
+
+msgid "Automatic"
+msgstr "Automático"
+
+msgid "Back"
+msgstr "Atrás"
+
+msgid "Bars"
+msgstr "Barras"
+
+msgid "Best"
+msgstr "Mejor"
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Change"
+msgstr "Cambiar"
+
+msgid "Change the save folder"
+msgstr "Cambiar la carpeta de descargas"
+
+msgid "Choose a file"
+msgstr "Elegir un archivo"
+
+msgid "Choose all"
+msgstr "Elegir todos"
+
+msgid "Choose videos"
+msgstr "Elegir vídeos"
+
+msgid "Choose videos from the playlist"
+msgstr "Elegir vídeos de la lista"
+
+msgid "Clean song details in audio files"
+msgstr "Datos de canción limpios en el audio"
+
+msgid "Clear finished"
+msgstr "Quitar terminadas"
+
+msgid "Clear finished downloads"
+msgstr "Quitar las descargas terminadas"
+
+msgid "Clear finished downloads automatically"
+msgstr "Quitar las descargas terminadas automáticamente"
+
+msgid "Close"
+msgstr "Cerrar"
+
+msgid "Close the file"
+msgstr "Cerrar el archivo"
+
+msgid "Codes such as en, es, fr"
+msgstr "Códigos como en, es, fr"
+
+msgid "Colors"
+msgstr "Colores"
+
+msgid "Compact rows"
+msgstr "Filas compactas"
+
+msgid "Copy a problem report"
+msgstr "Copiar un informe del problema"
+
+msgid "Corner radius"
+msgstr "Radio de las esquinas"
+
+msgid "Customize"
+msgstr "Personalizar"
+
+msgid "Cut out sponsor parts"
+msgstr "Cortar las partes patrocinadas"
+
+msgid "Cut out, with SponsorBlock (YouTube only)"
+msgstr "Cortar, con SponsorBlock (solo YouTube)"
+
+msgid "Dark"
+msgstr "Oscuro"
+
+msgid "Download"
+msgstr "Descargar"
+
+msgid "Download 1 video"
+msgstr "Descargar 1 vídeo"
+
+msgid "Download again"
+msgstr "Descargar otra vez"
+
+msgid "Download from anywhere"
+msgstr "Descargar desde cualquier ventana"
+
+msgid "Download link"
+msgstr "Descargar el enlace"
+
+msgid "Download the open tab"
+msgstr "Descargar la pestaña abierta"
+
+msgid "Download {} videos"
+msgstr "Descargar {} vídeos"
+
+msgid "Download, about {}"
+msgstr "Descargar, unos {}"
+
+msgid "Downloads"
+msgstr "Descargas"
+
+msgid "Downloads at the same time"
+msgstr "Descargas a la vez"
+
+msgid "Drop a link to download it, or a video to edit it"
+msgstr "Suelta un enlace para descargarlo o un vídeo para editarlo"
+
+msgid "Drop a video here"
+msgstr "Suelta un vídeo aquí"
+
+msgid "Drop the link"
+msgstr "Suelta el enlace"
+
+msgid "Editor"
+msgstr "Editor"
+
+msgid "End"
+msgstr "Fin"
+
+msgid "Exact"
+msgstr "Exacto"
+
+msgid "Exactly what you want"
+msgstr "Justo lo que quieres"
+
+msgid "Fast"
+msgstr "Rápida"
+
+msgid "Faster"
+msgstr "Más rápido"
+
+msgid "File"
+msgstr "Archivo"
+
+msgid "File type"
+msgstr "Tipo de archivo"
+
+msgid "Files"
+msgstr "Archivos"
+
+msgid "Find the open browser tab"
+msgstr "Detectar la pestaña abierta del navegador"
+
+msgid "Fit under a size"
+msgstr "Tamaño máximo"
+
+msgid "For Best quality only"
+msgstr "Solo para la calidad Mejor"
+
+msgid "For chats with a limit. Makes the picture smaller when needed"
+msgstr "Para chats con límite. Reduce la imagen si hace falta"
+
+msgid "For each download, in MB/s"
+msgstr "Para cada descarga, en MB/s"
+
+msgid "For each download. More can be faster, or the site can block you"
+msgstr "Para cada descarga. Más puede ser más rápido, o el sitio puede bloquearte"
+
+msgid "For example, Audio for one site and Best for another"
+msgstr "Por ejemplo, Audio para un sitio y Mejor para otro"
+
+msgid "For private or age-limited videos. yt-dlp reads your Firefox cookies"
+msgstr "Para vídeos privados o con límite de edad. yt-dlp lee las cookies de Firefox"
+
+msgid "Format"
+msgstr "Formato"
+
+msgid "From"
+msgstr "De"
+
+msgid "Full video"
+msgstr "Vídeo completo"
+
+msgid "Full window"
+msgstr "Ventana completa"
+
+msgid "Gets the thumbnail and length from YouTube for each video that you open"
+msgstr "Pide a YouTube la miniatura y la duración de cada vídeo que abres"
+
+msgid "Highest frame rate"
+msgstr "Máximo de fotogramas"
+
+msgid "Highest resolution"
+msgstr "Resolución máxima"
+
+msgid "Intros and end cards"
+msgstr "Introducciones y finales"
+
+msgid "Keep"
+msgstr "Conservar"
+
+msgid "Keep on top"
+msgstr "Mantener encima"
+
+msgid "Keep running when closed"
+msgstr "Seguir abierta al cerrar la ventana"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Languages"
+msgstr "Idiomas"
+
+msgid "Large"
+msgstr "Grande"
+
+msgid "Layout"
+msgstr "Disposición"
+
+msgid "Light"
+msgstr "Claro"
+
+msgid "Link"
+msgstr "Enlace"
+
+msgid "Look for videos"
+msgstr "Buscar vídeos"
+
+msgid "Looks at copied text for video links. Nothing is stored or sent"
+msgstr "Busca enlaces de vídeo en el texto copiado. No se guarda ni se envía nada"
+
+msgid "Looks for a new version once a day"
+msgstr "Busca una versión nueva una vez al día"
+
+msgid "Mini mode"
+msgstr "Modo mini"
+
+msgid "Minimize"
+msgstr "Minimizar"
+
+msgid "Mode"
+msgstr "Modo"
+
+msgid "More choices for this link"
+msgstr "Más opciones para este enlace"
+
+msgid "More yt-dlp options"
+msgstr "Más opciones de yt-dlp"
+
+msgid "Music"
+msgstr "Música"
+
+msgid "Music mode"
+msgstr "Modo música"
+
+msgid "Name of the preset"
+msgstr "Nombre del ajuste"
+
+msgid "No browser page found"
+msgstr "No se encontró ninguna página"
+
+msgid "Normal"
+msgstr "Normal"
+
+msgid "Not a web link"
+msgstr "No es un enlace web"
+
+msgid "Nothing here yet. Downloads that you start appear in this list."
+msgstr "Aún no hay nada. Las descargas que inicies aparecen en esta lista."
+
+msgid "Notifications"
+msgstr "Notificaciones"
+
+msgid "Off"
+msgstr "No"
+
+msgid "Offer to download copied links"
+msgstr "Ofrecer descargar los enlaces copiados"
+
+msgid "Only for videos that have chapters"
+msgstr "Solo para vídeos con capítulos"
+
+msgid "Only for videos that have them"
+msgstr "Solo para vídeos que los tienen"
+
+msgid "Open a video in your browser and it appears here."
+msgstr "Abre un vídeo en el navegador y aparecerá aquí."
+
+msgid "Open a video in your browser, or paste a link in the Download tab."
+msgstr "Abre un vídeo en el navegador o pega un enlace en Descargar."
+
+msgid "Open file"
+msgstr "Abrir archivo"
+
+msgid "Open folder"
+msgstr "Abrir carpeta"
+
+msgid "Open in the editor"
+msgstr "Abrir en el editor"
+
+msgid "Open tab"
+msgstr "Pestaña abierta"
+
+msgid "Open tabrip"
+msgstr "Abrir tabrip"
+
+msgid "Open the save folder"
+msgstr "Abrir la carpeta de descargas"
+
+msgid "Or click the scissors next to a finished download in the queue."
+msgstr "O pulsa las tijeras junto a una descarga terminada en la cola."
+
+msgid "Original"
+msgstr "Original"
+
+msgid "Part of the video"
+msgstr "Parte del vídeo"
+
+msgid "Parts at the same time"
+msgstr "Partes a la vez"
+
+msgid "Parts without music in music videos"
+msgstr "Partes sin música en vídeos musicales"
+
+msgid "Paste a video link"
+msgstr "Pega un enlace de vídeo"
+
+msgid "Paste link"
+msgstr "Pegar enlace"
+
+msgid "Pause"
+msgstr "Pausar"
+
+msgid "Pause all"
+msgstr "Pausar todo"
+
+msgid "Paused downloads continue from the same place"
+msgstr "Las descargas en pausa siguen desde el mismo punto"
+
+msgid "Phone"
+msgstr "Móvil"
+
+msgid "Play the selected part"
+msgstr "Reproducir la parte elegida"
+
+msgid "Playlist"
+msgstr "Lista"
+
+msgid "Presets"
+msgstr "Ajustes guardados"
+
+msgid "Press Enter to save"
+msgstr "Pulsa Intro para guardar"
+
+msgid "Preview of the open video"
+msgstr "Vista previa del vídeo abierto"
+
+msgid "Puts files in a subfolder with the channel name"
+msgstr "Guarda en una subcarpeta con el nombre del canal"
+
+msgid "Queue"
+msgstr "Cola"
+
+msgid "Quit"
+msgstr "Salir"
+
+msgid "Reading the details"
+msgstr "Leyendo los datos"
+
+msgid "Reading the list"
+msgstr "Leyendo la lista"
+
+msgid "Reads only the title and the address bar of the browser"
+msgstr "Solo lee el título y la barra de direcciones"
+
+msgid "Remember the format for each site"
+msgstr "Recordar el formato de cada sitio"
+
+msgid "Reminders to subscribe"
+msgstr "Avisos para suscribirse"
+
+msgid "Remove"
+msgstr "Quitar"
+
+msgid "Remove from list"
+msgstr "Quitar de la lista"
+
+msgid "Remove the sound"
+msgstr "Quitar el sonido"
+
+msgid "Remove {}"
+msgstr "Quitar {}"
+
+msgid "Reset all settings"
+msgstr "Restablecer todos los ajustes"
+
+msgid "Resume"
+msgstr "Reanudar"
+
+msgid "Resume all"
+msgstr "Reanudar todo"
+
+msgid "Retry"
+msgstr "Reintentar"
+
+msgid "Ring"
+msgstr "Anillo"
+
+msgid "Save a new file"
+msgstr "Guardar un archivo nuevo"
+
+msgid "Save as"
+msgstr "Guardar como"
+
+msgid "Save as a GIF"
+msgstr "Guardar como GIF"
+
+msgid "Save as a text transcript"
+msgstr "Guardar como transcripción de texto"
+
+msgid "Save folder"
+msgstr "Carpeta de descargas"
+
+msgid "Save these choices"
+msgstr "Guardar estas opciones"
+
+msgid "Saving, {}%"
+msgstr "Guardando, {}%"
+
+msgid "Selected part"
+msgstr "Parte elegida"
+
+msgid "Self-promotion"
+msgstr "Autopromoción"
+
+msgid "Settings"
+msgstr "Ajustes"
+
+msgid "Settings normal people don't need."
+msgstr "Ajustes que la gente normal no necesita."
+
+msgid "Shape"
+msgstr "Forma"
+
+msgid "Shape and motion"
+msgstr "Forma y movimiento"
+
+msgid "Show in folder"
+msgstr "Ver en la carpeta"
+
+msgid "Shows where each file was saved"
+msgstr "Muestra dónde se guardó cada archivo"
+
+msgid "Small"
+msgstr "Pequeño"
+
+msgid "Smaller file, less detail"
+msgstr "Archivo más pequeño, menos detalle"
+
+msgid "Smooth"
+msgstr "Suave"
+
+msgid "Sound"
+msgstr "Sonido"
+
+msgid "Speed limit"
+msgstr "Límite de velocidad"
+
+msgid "Sponsors"
+msgstr "Patrocinios"
+
+msgid "Square"
+msgstr "Cuadrada"
+
+msgid "Start"
+msgstr "Inicio"
+
+msgid "Start with Windows"
+msgstr "Iniciar con Windows"
+
+msgid "Starts next to the clock, without a window"
+msgstr "Se inicia junto al reloj, sin ventana"
+
+msgid "Stop"
+msgstr "Parar"
+
+msgid "Style"
+msgstr "Estilo"
+
+msgid "Subtitle languages"
+msgstr "Idiomas de los subtítulos"
+
+msgid "Subtitles"
+msgstr "Subtítulos"
+
+msgid "Tab detection is off"
+msgstr "La detección de pestañas está desactivada"
+
+msgid "Tab names in the sidebar"
+msgstr "Nombres en la barra lateral"
+
+msgid "Text size"
+msgstr "Tamaño del texto"
+
+msgid "The app stays next to the clock"
+msgstr "La app se queda junto al reloj"
+
+msgid "The app uses it when the site has it"
+msgstr "La app lo usa si el sitio lo tiene"
+
+msgid "The format Music makes a video with the cover and moving bars"
+msgstr "El formato Música crea un vídeo con la portada y barras"
+
+msgid "These keys download the open tab while you use another window"
+msgstr "Estas teclas descargan la pestaña abierta desde otra ventana"
+
+msgid "This video has {}"
+msgstr "Este vídeo tiene {}"
+
+msgid "This video has {} chapters"
+msgstr "Este vídeo tiene {} capítulos"
+
+msgid "Title, channel, chapters and thumbnail"
+msgstr "Título, canal, capítulos y miniatura"
+
+msgid "To"
+msgstr "A"
+
+msgid "Turn it on in Settings, or paste a link below."
+msgstr "Actívala en Ajustes o pega un enlace abajo."
+
+msgid "Type a name, then press Enter. The part is not saved"
+msgstr "Escribe un nombre y pulsa Intro. La parte no se guarda"
+
+msgid "Update tabrip"
+msgstr "Actualizar tabrip"
+
+msgid "Update yt-dlp"
+msgstr "Actualizar yt-dlp"
+
+msgid "Update yt-dlp automatically"
+msgstr "Actualizar yt-dlp automáticamente"
+
+msgid "Update yt-dlp now"
+msgstr "Actualizar yt-dlp ahora"
+
+msgid "Use"
+msgstr "Usar"
+
+msgid "Use your Firefox sign-in"
+msgstr "Usar tu sesión de Firefox"
+
+msgid "Uses SponsorBlock, for YouTube only"
+msgstr "Usa SponsorBlock, solo para YouTube"
+
+msgid "Video"
+msgstr "Vídeo"
+
+msgid "Video codec"
+msgstr "Códec de vídeo"
+
+msgid "Video link"
+msgstr "Enlace de vídeo"
+
+msgid "Wide"
+msgstr "Ancha"
+
+msgid "Your files stay on the disk"
+msgstr "Tus archivos se quedan en el disco"
+
+msgid "Your original file does not change."
+msgstr "Tu archivo original no cambia."
+
+msgid "to"
+msgstr "a"
+
+msgid "{} found"
+msgstr "{} encontrados"
+
+msgid "{} in progress"
+msgstr "{} en curso"
+
+msgid "{} of {} chosen"
+msgstr "{} de {} elegidos"
+
+msgid "{}. Downloads start when this is complete."
+msgstr "{}. Las descargas empiezan cuando termine."
+
+msgid "Settings not saved"
+msgstr "Ajustes no guardados"
+
+msgid "This is not a web link"
+msgstr "Esto no es un enlace web"
+
+msgid "Download started"
+msgstr "Descarga iniciada"
+
+msgid "No video in the open tab"
+msgstr "No hay vídeo en la pestaña abierta"
+
+msgid "Open a video in your browser first."
+msgstr "Abre primero un vídeo en el navegador."
+
+msgid "These keys do not work"
+msgstr "Estas teclas no funcionan"
+
+msgid "Another program uses them. Choose other keys in Settings."
+msgstr "Otro programa las usa. Elige otras en Ajustes."
+
+msgid "Download the copied link?"
+msgstr "¿Descargar el enlace copiado?"
+
+msgid "The details appear when the download tools are installed"
+msgstr "Los datos aparecen cuando estén instaladas las herramientas"
+
+msgid "The length is not known"
+msgstr "La duración no se conoce"
+
+msgid "No details: {}"
+msgstr "Sin datos: {}"
+
+msgid "{} and {} more"
+msgstr "{} y {} más"
+
+msgid "Already in the queue"
+msgstr "Ya está en la cola"
+
+msgid "Cannot open the file"
+msgstr "No se puede abrir el archivo"
+
+msgid "Saved {}"
+msgstr "Guardado: {}"
+
+msgid "In {}"
+msgstr "En {}"
+
+msgid "Could not save the file"
+msgstr "No se pudo guardar el archivo"
+
+msgid "Your Firefox sign-in is on"
+msgstr "Tu sesión de Firefox está activada"
+
+msgid "Sign in to the site in Firefox first. You can turn this off in Settings, under Advanced."
+msgstr "Primero inicia sesión en el sitio con Firefox. Puedes desactivarlo en Ajustes, en Avanzado."
+
+msgid "Looking for a new version"
+msgstr "Buscando una versión nueva"
+
+msgid "Saved {}, {} failed"
+msgstr "Guardado: {}, {} con error"
+
+msgid "1 video"
+msgstr "1 vídeo"
+
+msgid "{} videos"
+msgstr "{} vídeos"
+
+msgid "Open the queue to try again."
+msgstr "Abre la cola para reintentar."
+
+msgid "Could not download {}"
+msgstr "No se pudo descargar {}"
+
+msgid "You already have this video"
+msgstr "Ya tienes este vídeo"
+
+msgid "The download tools are not ready"
+msgstr "Las herramientas no están listas"
+
+msgid "Try again when they are installed."
+msgstr "Inténtalo cuando estén instaladas."
+
+msgid "Reading the page"
+msgstr "Leyendo la página"
+
+msgid "Not available"
+msgstr "No disponible"
+
+msgid "Already saved"
+msgstr "Ya guardado"
+
+msgid "No video found"
+msgstr "No se encontró ningún vídeo"
+
+msgid "This page has no video that yt-dlp can get."
+msgstr "Esta página no tiene ningún vídeo que yt-dlp pueda descargar."
+
+msgid "Updating yt-dlp"
+msgstr "Actualizando yt-dlp"
+
+msgid "This is the newest version, {}"
+msgstr "Esta es la versión más nueva, {}"
+
+msgid "This is version {}"
+msgstr "Esta es la versión {}"
+
+msgid "yt-dlp is not installed"
+msgstr "yt-dlp no está instalado"
+
+msgid "ffmpeg is not installed"
+msgstr "ffmpeg no está instalado"
+
+msgid "Waiting"
+msgstr "En espera"
+
+msgid "Paused at {}"
+msgstr "En pausa al {}"
+
+msgid "{} left"
+msgstr "quedan {}"
+
+msgid "Finishing"
+msgstr "Terminando"
+
+msgid "Starting"
+msgstr "Iniciando"
+
+msgid "making the music video"
+msgstr "creando el vídeo musical"
+
+msgid "making the file"
+msgstr "creando el archivo"
+
+msgid "Use Firefox sign-in"
+msgstr "Usar sesión de Firefox"
+
+msgid "Update and retry"
+msgstr "Actualizar y reintentar"
+
+msgid "Install and retry"
+msgstr "Instalar y reintentar"
+
+msgid "File not found"
+msgstr "Archivo no encontrado"
+
+msgid "It was moved or deleted."
+msgstr "Se movió o se borró."
+
+msgid "Downloads are running"
+msgstr "Hay descargas en curso"
+
+msgid "Pause them, then update yt-dlp."
+msgstr "Páusalas y luego actualiza yt-dlp."
+
+msgid "Choose the save folder"
+msgstr "Elige la carpeta de descargas"
+
+msgid "Choose a video"
+msgstr "Elige un vídeo"
+
+msgid "Cannot use the save folder: {}"
+msgstr "No se puede usar la carpeta: {}"
+
+msgid "Cannot start yt-dlp: {}"
+msgstr "No se puede iniciar yt-dlp: {}"
+
+msgid "Cannot start ffmpeg: {}"
+msgstr "No se puede iniciar ffmpeg: {}"
+
+msgid "Cannot save the file: {}"
+msgstr "No se puede guardar el archivo: {}"
+
+msgid "Cannot read the file: {}"
+msgstr "No se puede leer el archivo: {}"
+
+msgid "Cannot make the music video: {}"
+msgstr "No se puede crear el vídeo musical: {}"
+
+msgid "Cannot draw the title: {}"
+msgstr "No se puede dibujar el título: {}"
+
+msgid "A GIF can be 60 seconds or less. Choose a shorter part"
+msgstr "Un GIF puede durar 60 segundos como máximo. Elige una parte más corta"
+
+msgid "No details found"
+msgstr "No se encontraron datos"
+
+msgid "This video needs you to be signed in"
+msgstr "Este vídeo necesita que inicies sesión"
+
+msgid "A download tool is missing"
+msgstr "Falta una herramienta de descarga"
+
+msgid "The disk is full. Make some space, then try again"
+msgstr "El disco está lleno. Libera espacio y reinténtalo"
+
+msgid "No connection to the site. Check your internet, then try again"
+msgstr "Sin conexión con el sitio. Revisa tu internet y reinténtalo"
+
+msgid "This video is blocked in your country"
+msgstr "Este vídeo está bloqueado en tu país"
+
+msgid "This video does not exist or was removed"
+msgstr "Este vídeo no existe o se eliminó"
+
+msgid "This site or page is not supported"
+msgstr "Este sitio o página no es compatible"
+
+msgid "This video is protected and cannot be downloaded"
+msgstr "Este vídeo está protegido y no se puede descargar"
+
+msgid "The site changed. An update often fixes this"
+msgstr "El sitio cambió. Actualizar suele arreglarlo"
+
+msgid "This is not a video or sound file"
+msgstr "Esto no es un archivo de vídeo o sonido"
+
+msgid "This is too long for {} MB. Choose a shorter part"
+msgstr "Es demasiado largo para {} MB. Elige una parte más corta"
+
+msgid "Nothing is left to save"
+msgstr "No queda nada que guardar"
+
+msgid "This file has no picture. Choose Sound"
+msgstr "Este archivo no tiene imagen. Elige Sonido"
+
+msgid "This file has no sound"
+msgstr "Este archivo no tiene sonido"
+
+msgid "The result was larger than {} MB. Choose a shorter part"
+msgstr "El resultado pasó de {} MB. Elige una parte más corta"
+
+msgid "Getting yt-dlp (1 of 3, 24 MB)"
+msgstr "Descargando yt-dlp (1 de 3, 24 MB)"
+
+msgid "Getting Deno (2 of 3, 44 MB)"
+msgstr "Descargando Deno (2 de 3, 44 MB)"
+
+msgid "Getting ffmpeg (3 of 3, 206 MB)"
+msgstr "Descargando ffmpeg (3 de 3, 206 MB)"
+
+msgid "No published version found"
+msgstr "No se encontró ninguna versión publicada"
+
+msgid "Could not update tabrip: {}"
+msgstr "No se pudo actualizar tabrip: {}"
+
+msgid "The new version has no exe file"
+msgstr "La versión nueva no tiene archivo exe"
+
+msgid "The new version has no checksum"
+msgstr "La versión nueva no tiene suma de verificación"
+
+msgid "The new version was damaged on the way. Try again"
+msgstr "La versión nueva se dañó en el camino. Reinténtalo"
+
+msgid "Could not install {}: {}"
+msgstr "No se pudo instalar {}: {}"

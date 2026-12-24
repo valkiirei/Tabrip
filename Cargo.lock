@@ -4218,7 +4218,7 @@ dependencies = [
 
 [[package]]
 name = "tabrip"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "image",
  "rfd",
@@ -4226,6 +4226,7 @@ dependencies = [
  "serde_json",
  "slint",
  "slint-build",
+ "sys-locale",
  "tauri-winrt-notification",
  "windows",
  "windows-core",

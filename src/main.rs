@@ -2,6 +2,7 @@
 
 mod desktop;
 mod editor;
+mod lang;
 mod media;
 mod playlist;
 mod preview;
@@ -13,6 +14,7 @@ mod tools;
 mod visual;
 
 use queue::{Fix, History, Item, Queue, Video};
+use lang::tr;
 use slint::winit_030::{WinitWindowAccessor, winit::window::UserAttentionType};
 use slint::{ComponentHandle, Model, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -101,6 +103,7 @@ impl State {
             self.sites.borrow_mut().insert(site, s.preset);
             write_list("sites.json", &*self.sites.borrow());
         }
+        set_language(s.language);
         self.show_tray(s.tray);
         if self.autostart.replace(s.autostart) != s.autostart {
             desktop::autostart(s.autostart);
@@ -166,7 +169,7 @@ impl State {
         self.toast_with(title, text, file, url, error);
         let seen = self.app.unwrap().window().with_winit_window(|w| w.has_focus()).unwrap_or(false);
         if !seen || self.app.unwrap().get_mini() {
-            desktop_toast(title, text, file.into(), url.into());
+            desktop_toast(&tr(title), &tr(text), file.into(), url.into());
         }
     }
 
@@ -243,7 +246,7 @@ impl State {
         app.set_exact_chapters(0);
         app.set_exact_languages("".into());
         if !app.get_ready() {
-            app.set_exact_note("The details appear when the download tools are installed".into());
+            app.set_exact_note(tr("The details appear when the download tools are installed").into());
             return;
         }
         app.set_exact_busy(true);
@@ -268,18 +271,18 @@ impl State {
             Ok(d) => {
                 self.exact.borrow_mut().title = d.title.clone();
                 app.set_exact_title(d.title.into());
-                app.set_exact_note(if d.seconds > 0.0 { editor::show_time(d.seconds.floor()) } else { "The length is not known".into() }.into());
+                app.set_exact_note(if d.seconds > 0.0 { editor::show_time(d.seconds.floor()) } else { tr("The length is not known") }.into());
                 app.set_exact_seconds(d.seconds);
                 app.set_exact_size(d.size.into());
                 app.set_exact_chapters(d.chapters as i32);
                 let more = d.languages.len().saturating_sub(6);
                 let mut names = d.languages.iter().take(6).cloned().collect::<Vec<_>>().join(", ");
                 if more > 0 {
-                    names += &format!(" and {more} more");
+                    names = tr(&format!("{names} and {more} more"));
                 }
                 app.set_exact_languages(names.into());
             }
-            Err(e) => app.set_exact_note(format!("No details: {}", queue::explain(&e).0).into()),
+            Err(e) => app.set_exact_note(tr(&format!("No details: {}", queue::explain(&e).0)).into()),
         }
     }
 
@@ -435,20 +438,20 @@ impl State {
 
     fn update_app(self: &Rc<Self>) {
         let app = self.app.clone();
-        self.app.unwrap().set_app_note("Looking for a new version".into());
+        self.app.unwrap().set_app_note(tr("Looking for a new version").into());
         thread::spawn(move || {
             let result = tools::app_update().and_then(|new| match new {
                 Some(_) => tools::install_app_update().map(Some),
                 None => Ok(None),
             });
             let _ = app.upgrade_in_event_loop(move |a| match result {
-                Ok(None) => a.set_app_note(app_note().into()),
+                Ok(None) => a.set_app_note(tr(&app_note()).into()),
                 Ok(Some(exe)) => {
                     desktop::release_instance();
                     let _ = tools::command(exe).arg("--updated").spawn();
                     let _ = slint::quit_event_loop();
                 }
-                Err(e) => a.set_app_note(e.into()),
+                Err(e) => a.set_app_note(tr(&e).into()),
             });
         });
     }
@@ -462,7 +465,7 @@ impl State {
         while self.toasts.row_count() >= 3 {
             self.toasts.remove(0);
         }
-        self.toasts.push(Toast { id, title: title.into(), text: text.into(), file: file.into(), folder: Path::new(file).is_dir(), url: url.into(), error });
+        self.toasts.push(Toast { id, title: tr(title).into(), text: tr(text).into(), file: file.into(), folder: Path::new(file).is_dir(), url: url.into(), error });
     }
 
     /// Copies the queue to the window, saves it, and keeps the timer on only while there is work.
@@ -483,7 +486,7 @@ impl State {
         app.set_running(queue.items.iter().filter(|i| i.state == JobState::Active).count() as i32);
         app.set_busy(queue.busy());
         if let Some(t) = &*self.tray.borrow() {
-            t.set_note(if app.get_running() > 0 { slint::format!("{} in progress", app.get_running()) } else { "".into() });
+            t.set_note(if app.get_running() > 0 { tr(&format!("{} in progress", app.get_running())).into() } else { "".into() });
         }
         if save {
             queue.save();
@@ -527,7 +530,7 @@ impl State {
             return;
         }
         let mut file = item.file.as_deref().filter(|_| item.state == JobState::Done);
-        let count = |n: usize| format!("{n} video{}", if n == 1 { "" } else { "s" });
+        let count = |n: usize| if n == 1 { "1 video".into() } else { format!("{n} videos") };
         let (title, text) = match file {
             // One notification for a full playlist is enough.
             _ if item.batch != 0 => {
@@ -637,7 +640,7 @@ impl State {
         let run = self.list.borrow().run;
         *self.list.borrow_mut() = List { run, ..Default::default() };
         self.entries.set_vec(vec![]);
-        app.set_list_title("Reading the page".into());
+        app.set_list_title(tr("Reading the page").into());
         app.set_picked(0);
         app.set_list_busy(true);
         app.set_page(LIST_PAGE);
@@ -669,7 +672,7 @@ impl State {
             _ => &e.length,
         };
         let on = e.available() && !saved;
-        self.entries.push(Entry { title: e.title.as_str().into(), detail: detail.into(), on, available: e.available() });
+        self.entries.push(Entry { title: e.title.as_str().into(), detail: tr(detail).into(), on, available: e.available() });
         list.entries.push(e);
         self.count_picked();
     }
@@ -705,7 +708,7 @@ impl State {
         let look = self.settings().auto_update;
         thread::spawn(move || {
             let say = |text: &str| {
-                let text = SharedString::from(text);
+                let text = SharedString::from(tr(text));
                 let _ = app.upgrade_in_event_loop(move |a| a.set_tool_note(text));
             };
             let result = if update {
@@ -723,7 +726,7 @@ impl State {
             let version = tools::version();
             let _ = app.upgrade_in_event_loop(move |a| a.invoke_installed(
                 tools::ready(),
-                version.map_or("yt-dlp is not installed".into(), |v| slint::format!("yt-dlp {v}")),
+                version.map_or(tr("yt-dlp is not installed").into(), |v| slint::format!("yt-dlp {v}")),
                 result.err().unwrap_or_default().into(),
             ));
         });
@@ -748,6 +751,12 @@ fn with_state(f: impl FnOnce(&Rc<State>)) {
     }
 }
 
+fn set_language(setting: i32) {
+    if let Err(e) = slint::select_bundled_translation(lang::choose(setting)) {
+        eprintln!("The language did not change: {e}");
+    }
+}
+
 fn parent(file: &Path) -> String {
     file.parent().unwrap_or(file).to_string_lossy().to_string()
 }
@@ -758,7 +767,8 @@ fn job(i: &Item) -> Job {
         JobState::Waiting => "Waiting".into(),
         JobState::Active if i.progress == 0.0 || i.progress == 1.0 => i.note.clone(),
         JobState::Active if i.note.is_empty() => format!("{percent:.0}%"),
-        JobState::Active => format!("{percent:.0}%, {}", i.note),
+        // "2.5 MB/s, 1:15 left" has two parts.
+        JobState::Active => format!("{percent:.0}%, {}", i.note.split(", ").map(tr).collect::<Vec<_>>().join(", ")),
         JobState::Paused => format!("Paused at {percent:.0}%"),
         JobState::Done => i.file.as_deref().map(parent).unwrap_or_default(),
         JobState::Failed => queue::explain(&i.note).0.into(),
@@ -770,7 +780,9 @@ fn job(i: &Item) -> Job {
         Fix::Tools => "Install and retry",
         Fix::None => "",
     };
-    Job { title: i.title.as_str().into(), detail: detail.into(), progress: i.progress, state: i.state, fix: fix.into() }
+    // A finished download shows its folder, which is not our text.
+    let detail = if i.state == JobState::Done { detail } else { tr(&detail) };
+    Job { title: i.title.as_str().into(), detail: detail.into(), progress: i.progress, state: i.state, fix: tr(fix).into() }
 }
 
 #[cfg(not(windows))]
@@ -781,7 +793,7 @@ fn desktop_toast(title: &str, text: &str, file: String, url: String) {
     use tauri_winrt_notification::Toast;
     let mut toast = Toast::new(APP_ID).title(title).text1(text);
     if !url.is_empty() {
-        toast = toast.add_button(if file.is_empty() { "Download" } else { "Download again" }, "get");
+        toast = toast.add_button(&tr(if file.is_empty() { "Download" } else { "Download again" }), "get");
     }
     let toast = toast.on_activated(move |action| {
         if action.as_deref() == Some("get") {
@@ -840,7 +852,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     app.set_presets(state.preset_names.clone().into());
     state.show_presets(false);
-    app.set_app_note(slint::format!("This is version {}", env!("CARGO_PKG_VERSION")));
+    
     app.global::<Clock>().on_show(|t| editor::show_time(t).into());
     app.global::<Clock>().on_read(|t| editor::read_time(&t).unwrap_or(-1.0));
 
@@ -849,6 +861,8 @@ fn main() -> Result<(), slint::PlatformError> {
     state.options.hotkey.store(s.hotkey, Relaxed);
     state.options.offers.store(s.offers, Relaxed);
     state.autostart.set(s.autostart);
+    set_language(s.language);
+    app.set_app_note(tr(&format!("This is version {}", env!("CARGO_PKG_VERSION"))).into());
     state.show_tray(s.tray);
     app.global::<Prefs>().set_s(s);
 
@@ -1082,7 +1096,7 @@ fn choose_folder(_app: Weak<App>, _now: String) {}
 #[cfg(windows)]
 fn choose_folder(app: Weak<App>, now: String) {
     thread::spawn(move || {
-        let dialog = rfd::FileDialog::new().set_title("Choose the save folder").set_directory(now);
+        let dialog = rfd::FileDialog::new().set_title(tr("Choose the save folder")).set_directory(now);
         if let Some(folder) = dialog.pick_folder() {
             let folder = SharedString::from(folder.to_string_lossy().as_ref());
             let _ = app.upgrade_in_event_loop(move |a| a.invoke_folder_chosen(folder));
@@ -1097,7 +1111,7 @@ fn choose_video(_app: Weak<App>, _now: String) {}
 fn choose_video(app: Weak<App>, now: String) {
     thread::spawn(move || {
         let kinds = ["mp4", "mkv", "webm", "mov", "avi", "m4v", "ts", "gif", "mp3", "m4a", "opus", "ogg", "wav", "flac"];
-        let dialog = rfd::FileDialog::new().set_title("Choose a video").set_directory(now).add_filter("Video and sound", &kinds);
+        let dialog = rfd::FileDialog::new().set_title(tr("Choose a video")).set_directory(now).add_filter("Video and sound", &kinds);
         if let Some(file) = dialog.pick_file() {
             let file = SharedString::from(file.to_string_lossy().as_ref());
             let _ = app.upgrade_in_event_loop(move |a| a.invoke_edit_open(file));

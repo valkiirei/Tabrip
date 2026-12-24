@@ -44,6 +44,7 @@ pub fn defaults() -> Settings {
         tray: false,
         autostart: false,
         auto_update: true,
+        language: 0,
     }
 }
 
@@ -74,6 +75,7 @@ fn parse(text: &str) -> Settings {
     }
     let mut s: Settings = serde_json::from_value(all).unwrap_or_else(|_| defaults());
     s.preset = s.preset.clamp(0, 3);
+    s.language = s.language.clamp(0, 3);
     s.hotkey = s.hotkey.clamp(0, 3);
     s.accent = s.accent.clamp(0, 5);
     s.radius = s.radius.clamp(0.0, 20.0);

@@ -257,7 +257,7 @@ export component TimeField inherits TextField {
     in property <bool> to-end;
     callback chosen(float);
     width: 92px * Theme.scale;
-    text: to-end ? "End" : Clock.show(value);
+    text: to-end ? @tr("End") : Clock.show(value);
     accepted(t) => {
         if (Clock.read(t) >= 0) { root.chosen(Clock.read(t)); } else { self.reset(); }
     }
@@ -310,7 +310,7 @@ export component RangeBar inherits Rectangle {
         border-radius: 5px;
         background: root.removes ? Theme.error : Theme.accent;
         accessible-role: slider;
-        accessible-label: side == 0 ? "Start" : "End";
+        accessible-label: side == 0 ? @tr("Start") : @tr("End");
         accessible-value: Clock.show(side == 0 ? root.start : root.last);
         Rectangle { width: 2px; height: 16px; border-radius: 1px; background: Theme.on-accent; }
         focus := FocusScope {
@@ -429,7 +429,7 @@ export component Page inherits Rectangle {
                 spacing: 8px;
                 if root.back: VerticalLayout {
                     alignment: center;
-                    IconButton { label: "Back"; icon: @image-url("icons/arrow-left.svg"); clicked => { root.go-back(); } }
+                    IconButton { label: @tr("Back"); icon: @image-url("icons/arrow-left.svg"); clicked => { root.go-back(); } }
                 }
                 Label { text: root.title; size: 26px; font-weight: 600; }
             }

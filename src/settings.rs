@@ -18,11 +18,22 @@ pub fn defaults() -> Settings {
         auto_clear: false,
         folder: default_folder().to_string_lossy().as_ref().into(),
         channel_folders: false,
+        playlist_folders: true,
         audio: 0,
         subtitles: false,
         details: true,
         skip_sponsors: false,
         notify: true,
+        preview: true,
+        advanced: false,
+        codec: 0,
+        container: 0,
+        resolution: 0,
+        frame_rate: 0,
+        parts: 1,
+        speed: 0,
+        cookies: false,
+        extra: Default::default(),
     }
 }
 
@@ -59,6 +70,12 @@ fn parse(text: &str) -> Settings {
     s.text_size = s.text_size.clamp(0, 2);
     s.parallel = s.parallel.clamp(1, 5);
     s.audio = s.audio.clamp(0, 2);
+    s.codec = s.codec.clamp(0, 3);
+    s.container = s.container.clamp(0, 2);
+    s.resolution = s.resolution.clamp(0, 4);
+    s.frame_rate = s.frame_rate.clamp(0, 1);
+    s.parts = s.parts.clamp(0, 3);
+    s.speed = s.speed.clamp(0, 3);
     if s.folder.is_empty() {
         s.folder = defaults().folder;
     }

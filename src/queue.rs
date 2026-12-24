@@ -20,11 +20,33 @@ pub struct Item {
     /// Speed and time left, or the reason for a failure.
     pub note: String,
     pub file: Option<PathBuf>,
+    /// Items that were added together from one playlist have the same number. 0 means no playlist.
+    #[serde(default)]
+    pub batch: u64,
+    /// The position in the playlist, for the file name. 0 means no number.
+    #[serde(default)]
+    number: usize,
+    /// Which video on the page to get. 1 is the first or only one.
+    #[serde(default = "first")]
+    pick: usize,
     #[serde(skip)]
     process: Option<Child>,
     /// Changes at each start, so that late output from an old process is ignored.
     #[serde(skip)]
     run: u64,
+}
+
+fn first() -> usize {
+    1
+}
+
+/// A video to add to the queue.
+#[derive(Clone, Default)]
+pub struct Video {
+    pub url: String,
+    pub title: String,
+    pub number: usize,
+    pub pick: usize,
 }
 
 impl Item {
@@ -94,28 +116,48 @@ impl Queue {
         }
     }
 
-    /// Returns false when the same video is already in work.
-    pub fn add(&mut self, url: &str, title: &str, s: &Settings) -> bool {
-        let same = |i: &Item| i.url == url && i.preset == s.preset;
-        if self.items.iter().any(|i| same(i) && !matches!(i.state, JobState::Done | JobState::Failed)) {
-            return false;
+    /// Adds videos at the top, in the given order. Returns how many are new. `playlist` is its title.
+    pub fn add(&mut self, videos: &[Video], playlist: Option<&str>, s: &Settings) -> usize {
+        let mut folder = PathBuf::from(s.folder.as_str());
+        let numbered = playlist.is_some() && s.playlist_folders;
+        if numbered {
+            folder.push(folder_name(playlist.unwrap_or_default()));
         }
-        let item = Item {
-            id: self.next_id,
-            url: url.into(),
-            title: title.into(),
-            preset: s.preset,
-            folder: s.folder.as_str().into(),
-            state: JobState::Waiting,
-            progress: 0.0,
-            note: String::new(),
-            file: None,
-            process: None,
-            run: 0,
-        };
-        self.next_id += 1;
-        self.items.insert(0, item);
-        true
+        let batch = if playlist.is_some() { self.next_id } else { 0 };
+        let mut new = vec![];
+        for v in videos {
+            let same = |i: &Item| i.url == v.url && i.pick == v.pick && i.preset == s.preset;
+            if self.items.iter().any(|i| same(i) && !matches!(i.state, JobState::Done | JobState::Failed)) {
+                continue;
+            }
+            new.push(Item {
+                id: self.next_id,
+                url: v.url.clone(),
+                title: v.title.clone(),
+                preset: s.preset,
+                folder: folder.clone(),
+                state: JobState::Waiting,
+                progress: 0.0,
+                note: String::new(),
+                file: None,
+                batch,
+                number: if numbered { v.number } else { 0 },
+                pick: v.pick,
+                process: None,
+                run: 0,
+            });
+            self.next_id += 1;
+        }
+        let count = new.len();
+        self.items.splice(0..0, new);
+        count
+    }
+
+    /// The number of saved and failed videos, when no other video of the playlist is left.
+    pub fn batch_result(&self, batch: u64) -> Option<(usize, usize)> {
+        let of = |state| self.items.iter().filter(|i| i.batch == batch && i.state == state).count();
+        let left = of(JobState::Active) + of(JobState::Waiting) + of(JobState::Paused);
+        (left == 0).then(|| (of(JobState::Done), of(JobState::Failed)))
     }
 
     pub fn toggle(&mut self, i: usize) {
@@ -154,6 +196,15 @@ impl Queue {
 
     pub fn clear_finished(&mut self) {
         self.items.retain(|i| i.state != JobState::Done);
+    }
+
+    /// Clears saved items, but keeps those of a playlist until the full playlist is complete.
+    pub fn auto_clear(&mut self) {
+        let done: Vec<bool> = self.items.iter()
+            .map(|i| i.state == JobState::Done && (i.batch == 0 || self.batch_result(i.batch).is_some()))
+            .collect();
+        let mut done = done.into_iter();
+        self.items.retain(|_| !done.next().unwrap());
     }
 
     /// Stops all work before the app closes. The partial files stay, so the user can resume.
@@ -202,14 +253,10 @@ impl Queue {
             }
         }
         let mut active = self.items.iter().filter(|i| i.state == JobState::Active).count();
-        // New items are at the top, so the oldest one that waits is at the bottom.
-        for item in self.items.iter_mut().rev() {
-            if active >= s.parallel as usize {
-                break;
-            }
-            if item.state != JobState::Waiting {
-                continue;
-            }
+        // The lowest id is the oldest, or the first one of a playlist.
+        while active < s.parallel as usize {
+            let waiting = self.items.iter_mut().filter(|i| i.state == JobState::Waiting);
+            let Some(item) = waiting.min_by_key(|i| i.id) else { break };
             match start(item, s, &self.sender) {
                 Ok(()) => {
                     item.state = JobState::Active;
@@ -261,14 +308,14 @@ fn start(item: &mut Item, s: &Settings, sender: &Sender<(u64, u64, Event)>) -> R
     Ok(())
 }
 
-fn lines(from: impl std::io::Read) -> impl Iterator<Item = String> {
+pub fn lines(from: impl std::io::Read) -> impl Iterator<Item = String> {
     BufReader::new(from).split(b'\n').map_while(Result::ok).map(|l| String::from_utf8_lossy(&l).trim_end().to_string())
 }
 
 fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     let mut a: Vec<String> = [
         "--ignore-config", "--no-playlist", "--encoding", "utf-8", "--color", "never",
-        "--progress", "--newline", "--concurrent-fragments", "4", "--windows-filenames",
+        "--progress", "--newline", "--windows-filenames",
         "--progress-template",
         "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.filename)s",
         "--print", "before_dl:@S|%(requested_formats.1.format_id&2|1)s|%(title)s",
@@ -280,8 +327,11 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     let path = |p: &Path| p.to_string_lossy().to_string();
 
     add(&["-P", &format!("home:{}", path(&item.folder)), "-P", &format!("temp:{}", path(&item.parts()))]);
-    let name = "%(title).150B [%(id)s].%(ext)s";
-    if s.channel_folders {
+    let number = if item.number > 0 { format!("{:03} ", item.number) } else { String::new() };
+    let name = &format!("{number}%(title).150B [%(id)s].%(ext)s");
+    // Without this, a page with many videos would download all of them.
+    add(&["--playlist-items", &item.pick.to_string()]);
+    if s.channel_folders && item.number == 0 {
         add(&["-o", &format!("%(uploader,extractor_key)s/{name}")]);
     } else {
         add(&["-o", name]);
@@ -292,12 +342,43 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     if let Some(p) = tools::deno() {
         add(&["--js-runtimes", &format!("deno:{}", path(&p))]);
     }
-    match item.preset {
-        // Best quality. The MKV container also accepts thumbnails, which WebM does not.
-        0 => add(&["--remux-video", "webm>mkv"]),
-        // Files that play everywhere.
-        1 => add(&["-S", "res:1080,vcodec:h264,acodec:aac", "--merge-output-format", "mp4"]),
-        _ => add(&["-x", "--audio-format", ["mp3", "m4a", "best"][s.audio as usize], "--audio-quality", "0"]),
+    // Advanced settings count only while the advanced mode is on.
+    let choice = |value: i32| if s.advanced { value as usize } else { 0 };
+    add(&["--concurrent-fragments", if s.advanced { ["1", "4", "8", "16"][s.parts as usize] } else { "4" }]);
+    if item.preset == 2 {
+        add(&["-x", "--audio-format", ["mp3", "m4a", "best"][s.audio as usize], "--audio-quality", "0"]);
+    } else {
+        let compatible = item.preset == 1; // 1080p files must play everywhere
+        let mut sort = vec![];
+        match ["", "2160", "1440", "720", "480"][choice(s.resolution)] {
+            _ if compatible => sort.push("res:1080".into()),
+            "" => {}
+            r => sort.push(format!("res:{r}")),
+        }
+        if choice(s.frame_rate) == 1 {
+            sort.push("fps:30".into());
+        }
+        match ["", "h264", "vp9", "av01"][choice(s.codec)] {
+            "" if compatible => sort.push("vcodec:h264,acodec:aac".into()),
+            "" => {}
+            c => sort.push(format!("vcodec:{c}")),
+        }
+        if !sort.is_empty() {
+            add(&["-S", &sort.join(",")]);
+        }
+        match ["", "mp4", "mkv"][choice(s.container)] {
+            "" if compatible => add(&["--merge-output-format", "mp4"]),
+            // The MKV container also accepts thumbnails, which WebM does not.
+            "" => add(&["--remux-video", "webm>mkv"]),
+            c => add(&["--merge-output-format", c, "--remux-video", c]),
+        }
+    }
+    match choice(s.speed) {
+        0 => {}
+        n => add(&["--limit-rate", ["", "1M", "5M", "10M"][n]]),
+    }
+    if s.advanced && s.cookies {
+        add(&["--cookies-from-browser", "firefox"]);
     }
     if s.details {
         add(&["--embed-metadata", "--embed-chapters", "--embed-thumbnail"]);
@@ -308,8 +389,39 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     if s.skip_sponsors {
         add(&["--sponsorblock-remove", "sponsor"]);
     }
+    if s.advanced {
+        add(&words(&s.extra).iter().map(String::as_str).collect::<Vec<_>>());
+    }
     add(&["--", &item.url]);
     a
+}
+
+/// Splits at spaces, but keeps text in double quotes together. A Windows path keeps its backslashes.
+fn words(text: &str) -> Vec<String> {
+    let (mut all, mut word, mut quoted) = (vec![], None::<String>, false);
+    for c in text.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                word.get_or_insert_default();
+            }
+            c if c.is_whitespace() && !quoted => all.extend(word.take()),
+            c => word.get_or_insert_default().push(c),
+        }
+    }
+    all.extend(word);
+    all
+}
+
+/// A playlist title as a safe Windows folder name.
+pub fn folder_name(title: &str) -> String {
+    let safe = |c: char| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c };
+    let name: String = title.chars().map(safe).take(100).collect();
+    let name = name.trim().trim_end_matches(['.', ' ']);
+    let base = name.split('.').next().unwrap_or("").trim_end().to_uppercase();
+    let device = matches!(base.as_str(), "CON" | "PRN" | "AUX" | "NUL")
+        || (base.len() == 4 && (base.starts_with("COM") || base.starts_with("LPT")));
+    if name.is_empty() || device { format!("Playlist {name}").trim_end().to_string() } else { name.to_string() }
 }
 
 fn parse(line: &str) -> Option<Line> {
@@ -348,7 +460,7 @@ fn size(bytes: f64) -> String {
     }
 }
 
-fn clock(s: u64) -> String {
+pub fn clock(s: u64) -> String {
     match s / 3600 {
         0 => format!("{}:{:02}", s / 60, s % 60),
         h => format!("{h}:{:02}:{:02}", s / 60 % 60, s % 60),
@@ -356,7 +468,7 @@ fn clock(s: u64) -> String {
 }
 
 /// "ERROR: [youtube] abc: Private video. Sign in if..." becomes "Private video".
-fn reason(line: &str) -> String {
+pub fn reason(line: &str) -> String {
     let t = line.trim_start_matches("ERROR:").trim();
     let t = if t.starts_with('[') { t.split_once(": ").map_or(t, |(_, r)| r) } else { t };
     let end = [". ", "; please report", " (caused by"].iter().filter_map(|e| t.find(e)).min().unwrap_or(t.len());
@@ -392,13 +504,69 @@ mod tests {
         assert_eq!((overall(2, 2, 1.0), overall(1, 1, 0.5)), (1.0, 0.5));
     }
 
+    fn queue() -> Queue {
+        let (sender, events) = channel();
+        Queue { items: vec![], events, sender, streams: Default::default(), next_id: 1 }
+    }
+
+    fn video(url: &str, number: usize) -> Video {
+        Video { url: url.into(), title: "t".into(), number, pick: 1 }
+    }
+
     #[test]
     fn address_cannot_become_an_option() {
         let s = settings::defaults();
-        let mut q = Queue { items: vec![], events: channel().1, sender: channel().0, streams: Default::default(), next_id: 1 };
-        assert!(q.add("https://a.b/--exec", "t", &s));
-        assert!(!q.add("https://a.b/--exec", "t", &s));
+        let mut q = queue();
+        let v = [video("https://a.b/--exec", 0)];
+        assert_eq!((q.add(&v, None, &s), q.add(&v, None, &s)), (1, 0));
         let a = arguments(&q.items[0], &s);
         assert_eq!(a[a.len() - 2..], ["--", "https://a.b/--exec"]);
+    }
+
+    #[test]
+    fn playlist_keeps_its_order_and_reports_once() {
+        let s = settings::defaults();
+        let mut q = queue();
+        q.add(&[video("https://a.b/old", 0)], None, &s);
+        assert_eq!(q.add(&[video("https://a.b/1", 1), video("https://a.b/2", 2)], Some("Mix: a/b"), &s), 2);
+        let urls: Vec<_> = q.items.iter().map(|i| &i.url[12..]).collect();
+        assert_eq!(urls, ["1", "2", "old"]);
+        assert!(q.items[0].id < q.items[1].id && q.items[0].folder.ends_with("Mix_ a_b"));
+        assert!(arguments(&q.items[1], &s).contains(&"002 %(title).150B [%(id)s].%(ext)s".to_string()));
+        let batch = q.items[0].batch;
+        q.items[0].state = JobState::Done;
+        assert_eq!(q.batch_result(batch), None);
+        q.auto_clear();
+        assert_eq!(q.items.len(), 3);
+        q.items[1].state = JobState::Failed;
+        assert_eq!(q.batch_result(batch), Some((1, 1)));
+    }
+
+    #[test]
+    fn advanced_settings_count_only_in_advanced_mode() {
+        let mut s = settings::defaults();
+        (s.codec, s.container, s.resolution, s.speed, s.extra) = (3, 1, 1, 2, r#"--a "b c" C:\d"#.into());
+        let mut q = queue();
+        q.add(&[video("https://a.b/1", 0)], None, &s);
+        let off = arguments(&q.items[0], &s);
+        assert!(!off.iter().any(|a| a == "-S" || a == "--limit-rate" || a == "--a"));
+        s.advanced = true;
+        let on = arguments(&q.items[0], &s).join("|");
+        for part in ["|-S|res:2160,vcodec:av01|", "|--remux-video|mp4|", "|--limit-rate|5M|", r"|--a|b c|C:\d|--|https://a.b/1"] {
+            assert!(on.contains(part), "{part} in {on}");
+        }
+    }
+
+    #[test]
+    fn folder_names_are_safe() {
+        assert_eq!(folder_name("..\\a/b?. "), ".._a_b_");
+        assert_eq!((folder_name(".."), folder_name("con.x")), ("Playlist".into(), "Playlist con.x".into()));
+    }
+
+    #[test]
+    fn reads_a_queue_from_an_older_version() {
+        let old = r#"[{"id":2,"url":"u","title":"t","preset":0,"folder":"f","state":"Done","progress":1.0,"note":"","file":null}]"#;
+        let items: Vec<Item> = serde_json::from_str(old).unwrap();
+        assert_eq!((items[0].pick, items[0].batch), (1, 0));
     }
 }

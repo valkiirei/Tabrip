@@ -84,8 +84,7 @@ fn fetch(url: &str, name: &str, tar_args: &[&str]) -> Result<(), String> {
     let zip = dir.join(format!("{name}.zip"));
     let _ = fs::remove_dir_all(&new);
     fs::create_dir_all(&new).map_err(text)?;
-    let mut curl = command(system("curl.exe"));
-    run(curl.args(["-fsSL", "--retry", "3", "--proto", "=https", "-o"]).arg(&zip).arg(url), name)?;
+    run(curl().args(["-fsSL", "--retry", "3", "--proto", "=https", "-o"]).arg(&zip).arg(url), name)?;
     run(command(system("tar.exe")).arg("-xf").arg(&zip).arg("-C").arg(&new).args(tar_args), name)?;
     let _ = fs::remove_file(&zip);
     let target = dir.join(name);
@@ -93,6 +92,10 @@ fn fetch(url: &str, name: &str, tar_args: &[&str]) -> Result<(), String> {
         fs::remove_dir_all(&target).map_err(text)?;
     }
     fs::rename(&new, &target).map_err(text)
+}
+
+pub fn curl() -> Command {
+    command(if cfg!(windows) { system("curl.exe") } else { "curl".into() })
 }
 
 // Git for Windows also has a tar, which cannot open zip files, so use the full path.

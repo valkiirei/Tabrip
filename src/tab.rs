@@ -7,6 +7,8 @@ pub struct Tab {
     pub site: String,
     /// The address looks like a video page on a site we know.
     pub is_video: bool,
+    /// The address names a list of videos.
+    pub is_playlist: bool,
 }
 
 impl Tab {
@@ -17,6 +19,7 @@ impl Tab {
             title: clean_title(window_title),
             site: host.to_string(),
             is_video: is_video(host, path),
+            is_playlist: is_playlist(host, path),
             url,
         })
     }
@@ -58,6 +61,17 @@ fn is_video(host: &str, path: &str) -> bool {
         "reddit.com" | "old.reddit.com" => has(&["/comments/"]),
         _ => false,
     }
+}
+
+/// (is a video, is a playlist) for an address from `normalize`.
+pub fn kind(url: &str) -> (bool, bool) {
+    let (host, path) = split(url);
+    (is_video(host, path), is_playlist(host, path))
+}
+
+fn is_playlist(host: &str, path: &str) -> bool {
+    matches!(host, "youtube.com" | "music.youtube.com" | "youtu.be")
+        && ["?list=", "&list="].iter().any(|p| path.contains(p))
 }
 
 /// "(3) Clip - YouTube - Google Chrome" becomes "Clip".
@@ -276,6 +290,14 @@ mod tests {
             let tab = Tab::new(title, address).unwrap();
             assert_eq!((tab.title.as_str(), tab.is_video), (want, video), "{address}");
         }
+    }
+
+    #[test]
+    fn knows_playlists() {
+        assert_eq!(kind("https://www.youtube.com/watch?v=a&list=PL1"), (true, true));
+        assert_eq!(kind("https://youtube.com/playlist?list=PL1"), (false, true));
+        assert_eq!(kind("https://youtube.com/watch?v=a"), (true, false));
+        assert_eq!(kind("https://youtube.com/@channel/videos"), (false, false));
     }
 
     #[test]

@@ -1,12 +1,14 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod playlist;
+mod preview;
 mod queue;
 mod settings;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod tab;
 mod tools;
 
-use queue::{Item, Queue};
+use queue::{Item, Queue, Video};
 use slint::winit_030::{WinitWindowAccessor, winit::window::UserAttentionType};
 use slint::{ComponentHandle, Model, SharedString, Timer, TimerMode, VecModel, Weak};
 use std::cell::{Cell, RefCell};
@@ -25,6 +27,18 @@ struct State {
     next_toast: Cell<i32>,
     timer: Timer,
     watch: Arc<AtomicBool>,
+    list: RefCell<List>,
+    entries: Rc<VecModel<Entry>>,
+}
+
+/// The playlist that the user looks at now.
+#[derive(Default)]
+struct List {
+    entries: Vec<playlist::Entry>,
+    saved: std::collections::HashSet<String>,
+    process: Option<std::process::Child>,
+    /// Changes for each playlist, so that late results of an old one are ignored.
+    run: i32,
 }
 
 impl State {
@@ -45,7 +59,7 @@ impl State {
         while self.toasts.row_count() >= 3 {
             self.toasts.remove(0);
         }
-        self.toasts.push(Toast { id, title: title.into(), text: text.into(), file: file.into(), error });
+        self.toasts.push(Toast { id, title: title.into(), text: text.into(), file: file.into(), folder: Path::new(file).is_dir(), error });
     }
 
     /// Copies the queue to the window, saves it, and keeps the timer on only while there is work.
@@ -91,7 +105,7 @@ impl State {
             }
         }
         if s.auto_clear {
-            self.queue.borrow_mut().clear_finished();
+            self.queue.borrow_mut().auto_clear();
         }
         self.refresh(false);
         if !ended.is_empty() || before != self.app.unwrap().get_running() {
@@ -103,8 +117,19 @@ impl State {
         if !s.notify {
             return;
         }
-        let file = item.file.as_deref().filter(|_| item.state == JobState::Done);
+        let mut file = item.file.as_deref().filter(|_| item.state == JobState::Done);
+        let count = |n: usize| format!("{n} video{}", if n == 1 { "" } else { "s" });
         let (title, text) = match file {
+            // One notification for a full playlist is enough.
+            _ if item.batch != 0 => {
+                let Some((done, failed)) = self.queue.borrow().batch_result(item.batch) else { return };
+                file = self.queue.borrow().items.iter().any(|i| i.batch == item.batch && i.file.is_some()).then_some(&item.folder);
+                let name = item.folder.to_string_lossy();
+                match failed {
+                    0 => (format!("Saved {}", count(done)), format!("In {name}")),
+                    _ => (format!("Saved {}, {failed} failed", count(done)), "Open the queue to try again.".into()),
+                }
+            }
             Some(f) => (format!("Saved {}", item.title), format!("In {}", parent(f))),
             None => (format!("Could not download {}", item.title), item.note.clone()),
         };
@@ -122,12 +147,129 @@ impl State {
         }
     }
 
+    fn show_tab(&self, tab: TabInfo) {
+        let app = self.app.unwrap();
+        if app.get_tab().url != tab.url {
+            app.set_has_thumb(false);
+            app.set_length("".into());
+            if let Some(id) = preview::id(&tab.url).filter(|_| self.settings().preview) {
+                let (id, url, app) = (id.to_string(), tab.url.clone(), self.app.clone());
+                thread::spawn(move || {
+                    // The user can open another tab before these arrive.
+                    if let Some(pixels) = preview::thumbnail(&id) {
+                        let url = url.clone();
+                        let _ = app.upgrade_in_event_loop(move |a| if a.get_tab().url == url {
+                            a.set_thumb(slint::Image::from_rgb8(pixels));
+                            a.set_has_thumb(true);
+                        });
+                    }
+                    if let Some(length) = preview::length(&id) {
+                        let _ = app.upgrade_in_event_loop(move |a| if a.get_tab().url == url {
+                            a.set_length(length.into());
+                        });
+                    }
+                });
+            }
+        }
+        app.set_tab(tab);
+    }
+
+    /// A known video goes to the queue. For all other pages, look for the videos on the page first.
     fn add(self: &Rc<Self>, url: &str, title: &str) {
+        if !tab::kind(url).0 {
+            return self.open_list(url);
+        }
+        let video = Video { url: url.into(), title: title.into(), number: 0, pick: 1 };
+        self.enqueue(&[video], None);
+    }
+
+    fn enqueue(self: &Rc<Self>, videos: &[Video], playlist: Option<&str>) {
         let s = self.settings();
-        if !self.queue.borrow_mut().add(url, title, &s) {
-            self.toast("Already in the queue", title, "", false);
+        if self.queue.borrow_mut().add(videos, playlist, &s) == 0 {
+            self.toast("Already in the queue", &videos.first().map(|v| v.title.clone()).unwrap_or_default(), "", false);
         }
         self.refresh(true);
+    }
+
+    fn close_list(&self) {
+        let mut list = self.list.borrow_mut();
+        list.run += 1;
+        if let Some(mut p) = list.process.take() {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+        self.app.unwrap().set_list_busy(false);
+    }
+
+    fn open_list(self: &Rc<Self>, page: &str) {
+        let app = self.app.unwrap();
+        if !app.get_ready() {
+            return self.toast("The download tools are not ready", "Try again when they are installed.", "", false);
+        }
+        self.close_list();
+        let run = self.list.borrow().run;
+        *self.list.borrow_mut() = List { run, ..Default::default() };
+        self.entries.set_vec(vec![]);
+        app.set_list_title("Reading the page".into());
+        app.set_picked(0);
+        app.set_list_busy(true);
+        app.set_page(LIST_PAGE);
+        let (a, b) = (self.app.clone(), self.app.clone());
+        let result = playlist::read(
+            page.into(),
+            move |e| { let _ = a.upgrade_in_event_loop(move |_| with_state(|s| s.list_entry(run, e))); },
+            move |error| { let _ = b.upgrade_in_event_loop(move |_| with_state(|s| s.list_end(run, error))); },
+        );
+        match result {
+            Ok(p) => self.list.borrow_mut().process = Some(p),
+            Err(e) => self.list_end(run, Some(e)),
+        }
+    }
+
+    fn list_entry(self: &Rc<Self>, run: i32, e: playlist::Entry) {
+        let mut list = self.list.borrow_mut();
+        if list.run != run {
+            return;
+        }
+        if list.entries.is_empty() {
+            list.saved = playlist::saved(Path::new(self.settings().folder.as_str()), &e.playlist);
+            self.app.unwrap().set_list_title(e.playlist.as_str().into());
+        }
+        let saved = list.saved.contains(&e.id);
+        let detail = match (e.available(), saved) {
+            (false, _) => "Not available",
+            (_, true) => "Already saved",
+            _ => &e.length,
+        };
+        let on = e.available() && !saved;
+        self.entries.push(Entry { title: e.title.as_str().into(), detail: detail.into(), on, available: e.available() });
+        list.entries.push(e);
+        self.count_picked();
+    }
+
+    fn list_end(self: &Rc<Self>, run: i32, error: Option<String>) {
+        if self.list.borrow().run != run {
+            return;
+        }
+        self.close_list();
+        let app = self.app.unwrap();
+        let entries = self.list.borrow().entries.clone();
+        match &entries[..] {
+            [] => {
+                app.set_page(0);
+                self.toast("No video found", &error.unwrap_or("This page has no video that yt-dlp can get.".into()), "", true);
+            }
+            // The page is a single video, so there is nothing to choose.
+            [one] if one.number == 0 => {
+                app.set_page(1);
+                self.enqueue(&[one.video()], None);
+            }
+            _ => {}
+        }
+    }
+
+    fn count_picked(&self) {
+        self.app.unwrap().set_picked(self.entries.iter().filter(|e| e.on).count() as i32);
     }
 
     /// Installs the tools on another thread. `update` gets the newest yt-dlp.
@@ -151,6 +293,20 @@ impl State {
                 result.err().unwrap_or_default().into(),
             ));
         });
+    }
+}
+
+const LIST_PAGE: i32 = 4;
+
+thread_local! {
+    static STATE: RefCell<Option<Rc<State>>> = const { RefCell::new(None) };
+}
+
+/// Gives results from other threads to the state. Call it only on the window thread.
+fn with_state(f: impl FnOnce(&Rc<State>)) {
+    let state = STATE.with_borrow(|s| s.clone());
+    if let Some(state) = state {
+        f(&state);
     }
 }
 
@@ -209,7 +365,11 @@ fn main() -> Result<(), slint::PlatformError> {
         next_toast: Cell::new(0),
         timer: Timer::default(),
         watch: Arc::new(AtomicBool::new(true)),
+        list: Default::default(),
+        entries: Default::default(),
     });
+    STATE.set(Some(state.clone()));
+    app.set_entries(state.entries.clone().into());
     app.set_jobs(state.jobs.clone().into());
     app.set_toasts(state.toasts.clone().into());
 
@@ -242,6 +402,37 @@ fn main() -> Result<(), slint::PlatformError> {
             st.app.unwrap().set_link(SharedString::new());
         }
         url.is_some()
+    });
+    on!(app, on_tab_playlist, |st| st.open_list(&st.app.unwrap().get_tab().url));
+    app.on_has_playlist(|text| tab::normalize(&text).is_some_and(|u| tab::kind(&u).1));
+    on!(app, on_link_playlist, |st, text| {
+        if let Some(url) = tab::normalize(&text) {
+            st.app.unwrap().set_link(SharedString::new());
+            st.open_list(&url);
+        }
+    });
+    on!(app, on_pick, |st, i| {
+        if let Some(mut e) = st.entries.row_data(i as usize).filter(|e| e.available) {
+            e.on = !e.on;
+            st.entries.set_row_data(i as usize, e);
+            st.count_picked();
+        }
+    });
+    on!(app, on_pick_all, |st| {
+        let on = !st.entries.iter().any(|e| e.on);
+        st.entries.set_vec(st.entries.iter().map(|e| Entry { on: on && e.available, ..e }).collect::<Vec<_>>());
+        st.count_picked();
+    });
+    on!(app, on_close_list, |st| { st.close_list(); st.app.unwrap().set_page(0); });
+    on!(app, on_download_list, |st| {
+        st.close_list();
+        let (videos, title) = {
+            let list = st.list.borrow();
+            let picked = list.entries.iter().zip(st.entries.iter()).filter(|(_, row)| row.on);
+            (picked.map(|(e, _)| e.video()).collect::<Vec<_>>(), list.entries.first().map(|e| e.playlist.clone()))
+        };
+        st.app.unwrap().set_page(1);
+        st.enqueue(&videos, title.as_deref());
     });
     on!(app, on_toggle, |st, i| { st.queue.borrow_mut().toggle(i as usize); st.refresh(true); });
     on!(app, on_toggle_all, |st| { st.queue.borrow_mut().toggle_all(); st.refresh(true); });
@@ -308,17 +499,19 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     if std::env::args().any(|a| a == "--sample") {
-        app.set_tab(TabInfo {
-            title: "The quiet engineering of a paper airplane that flies for a minute".into(),
-            url: "https://www.youtube.com/watch?v=sample".into(),
+        state.show_tab(TabInfo {
+            title: "Big Buck Bunny 60fps 4K - Official Blender Foundation Short Film".into(),
+            url: "https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=PLsample".into(),
             site: "youtube.com".into(),
             is_video: true,
+            is_playlist: true,
         });
     } else {
         watch_tabs(app.as_weak(), state.watch.clone());
     }
 
     let result = app.run();
+    state.close_list();
     state.queue.borrow_mut().shut_down();
     result
 }
@@ -336,8 +529,9 @@ fn watch_tabs(app: Weak<App>, watch: Arc<AtomicBool>) {
                     url: t.url.into(),
                     site: t.site.into(),
                     is_video: t.is_video,
+                    is_playlist: t.is_playlist,
                 });
-                if app.upgrade_in_event_loop(move |app| app.set_tab(info)).is_err() {
+                if app.upgrade_in_event_loop(move |_| with_state(|s| s.show_tab(info))).is_err() {
                     return;
                 }
             }

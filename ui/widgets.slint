@@ -201,6 +201,38 @@ export component Slider inherits Rectangle {
     }
 }
 
+export component TextField inherits Rectangle {
+    in property <string> name;
+    in property <string> hint;
+    in property <string> text;
+    callback accepted(string);
+    height: 34px;
+    border-radius: Theme.radius;
+    background: Theme.field;
+    border-width: input.has-focus ? 1px : 0px;
+    border-color: Theme.muted;
+    clip: true;
+    changed text => { input.text = text; }
+    init => { input.text = text; }
+    if input.text == "": Label { x: 12px; text: root.hint; size: 13px; color: Theme.muted; }
+    input := TextInput {
+        x: 12px;
+        width: parent.width - 24px;
+        height: 100%;
+        font-size: 13px * Theme.scale;
+        vertical-alignment: center;
+        single-line: true;
+        color: Theme.text;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        accessible-role: text-input;
+        accessible-label: root.name;
+        accepted => { root.accepted(self.text); }
+        // Also save when the user clicks somewhere else.
+        changed has-focus => { if (!self.has-focus && self.text != root.text) { root.accepted(self.text); } }
+    }
+}
+
 /// A group of rows with one rounded outline.
 export component Group inherits VerticalLayout {
     in property <string> title;
@@ -239,10 +271,32 @@ export component Row inherits Rectangle {
     }
 }
 
+/// Draws only the rows that are in view, so a list with thousands of rows stays light.
+/// Slot `k` always shows an item of the same position in the window, so rows do not change while they are visible.
+export component Rows inherits Rectangle {
+    in property <int> count;
+    in property <length> row-height;
+    in property <length> scroll;
+    out property <int> slots: min(count, ceil(520px / row-height) + 2);
+    property <int> first: clamp(floor((scroll - self.y) / row-height), 0, max(count - slots, 0));
+    height: count * row-height;
+    border-radius: Theme.radius;
+    background: Theme.row;
+    clip: true;
+    public pure function item(slot: int) -> int {
+        slots == 0 ? 0 : first + mod(slot - mod(first, slots) + slots, slots)
+    }
+    @children
+}
+
 /// One tab's content. It fades and slides when the tab opens.
 export component Page inherits Rectangle {
     in property <bool> open;
     in property <string> title;
+    in property <bool> back;
+    callback go-back;
+    /// The part of the page that is visible, for long lists that draw only visible rows.
+    out property <length> scroll: -flick.content-y;
     property <float> t: open ? 1 : 0;
     animate t { duration: Theme.slow; easing: ease-out-quart; }
     width: 100%;
@@ -258,7 +312,14 @@ export component Page inherits Rectangle {
             padding-top: 26px;
             spacing: 18px;
             alignment: start;
-            Label { text: root.title; size: 26px; font-weight: 600; }
+            HorizontalLayout {
+                spacing: 8px;
+                if root.back: VerticalLayout {
+                    alignment: center;
+                    IconButton { label: "Back"; icon: @image-url("icons/arrow-left.svg"); clicked => { root.go-back(); } }
+                }
+                Label { text: root.title; size: 26px; font-weight: 600; }
+            }
             @children
         }
     }

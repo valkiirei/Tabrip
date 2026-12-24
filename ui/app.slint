@@ -1,10 +1,11 @@
 import { Prefs, Settings, Theme } from "theme.slint";
 import { Motion, MotionButton, MotionIcon } from "motion.slint";
-import { Check, Group, Icon, IconButton, Label, Page, Press, Row, Segments, Slider, SwapIcon } from "widgets.slint";
+import { Check, Group, Icon, IconButton, Label, Page, Press, Row, Rows, Segments, Slider, SwapIcon, TextField } from "widgets.slint";
 
 export { Prefs, Settings }
-export struct TabInfo { title: string, url: string, site: string, is-video: bool }
-export struct Toast { id: int, title: string, text: string, file: string, error: bool }
+export struct TabInfo { title: string, url: string, site: string, is-video: bool, is-playlist: bool }
+export struct Entry { title: string, detail: string, on: bool, available: bool }
+export struct Toast { id: int, title: string, text: string, file: string, folder: bool, error: bool }
 @rust-attr(derive(serde::Serialize, serde::Deserialize))
 export enum JobState { waiting, active, paused, done, failed }
 export struct Job { title: string, detail: string, progress: float, state: JobState }
@@ -13,7 +14,8 @@ component RailTab inherits Press {
     in property <Motion> kind;
     in property <int> badge;
     accessible-role: tab;
-    checkable: true;
+    accessible-item-selectable: true;
+    accessible-item-selected: self.checked;
     height: Prefs.s.labels ? 56px : 44px;
     border-radius: Theme.radius;
     callback go;
@@ -57,8 +59,10 @@ component DownloadButton inherits Press {
     border-radius: Theme.radius;
     background: self.hover && self.enabled ? Theme.accent.with-alpha(0.88) : Theme.accent;
     opacity: self.enabled ? 1 : 0.35;
+    /// The click opens a list and adds nothing yet.
+    in property <bool> opens;
     callback go;
-    clicked => { root.go(); root.sent = true; }
+    clicked => { root.go(); root.sent = !root.opens; }
     Timer { interval: 1.4s; running: root.sent; triggered => { root.sent = false; } }
     HorizontalLayout {
         alignment: center;
@@ -66,7 +70,7 @@ component DownloadButton inherits Press {
         VerticalLayout {
             alignment: center;
             SwapIcon {
-                off-icon: @image-url("icons/download.svg");
+                off-icon: root.opens ? @image-url("icons/list-video.svg") : @image-url("icons/download.svg");
                 on-icon: @image-url("icons/check.svg");
                 on: root.sent;
                 tint: Theme.on-accent;
@@ -185,7 +189,7 @@ component ToastCard inherits Rectangle {
             if toast.file != "": HorizontalLayout {
                 spacing: 8px;
                 padding-left: 30px;
-                for name[i] in ["Open file", "Show in folder"]: Press {
+                for name[i] in toast.folder ? ["Open folder"] : ["Open file", "Show in folder"]: Press {
                     label: name;
                     height: 30px;
                     border-radius: Theme.radius;
@@ -214,7 +218,14 @@ export component App inherits Window {
 
     in property <TabInfo> tab;
     in property <[Job]> jobs;
+    in property <image> thumb;
+    in property <bool> has-thumb;
+    in property <string> length;
     in property <[Toast]> toasts;
+    in property <[Entry]> entries;
+    in property <string> list-title;
+    in property <bool> list-busy;
+    in property <int> picked;
     in property <int> running;
     in property <bool> busy;
     /// True when yt-dlp, ffmpeg and Deno are installed.
@@ -228,6 +239,13 @@ export component App inherits Window {
     callback remove(int);
     callback clear-finished;
     callback toggle-all;
+    callback tab-playlist;
+    callback link-playlist(string);
+    pure callback has-playlist(string) -> bool;
+    callback pick(int);
+    callback pick-all;
+    callback close-list;
+    callback download-list;
     callback reveal-job(int);
     callback open(string);
     callback reveal(string);
@@ -242,6 +260,8 @@ export component App inherits Window {
     callback minimize;
     callback quit;
 
+    // The playlist page (4) belongs to the Download tab.
+    property <int> tab-index: page == 4 ? 0 : page;
     property <bool> has-tab: tab.url != "";
     property <length> rail: Prefs.s.labels ? 84px : 64px;
     animate rail { duration: Theme.slow; easing: ease-out-quart; }
@@ -309,7 +329,7 @@ export component App inherits Window {
                 }
                 marker := Rectangle {
                     x: 10px;
-                    y: 16px + root.page * parent.step + (root.page > 1 ? 17px : 0px);
+                    y: 16px + root.tab-index * parent.step + (root.tab-index > 1 ? 17px : 0px);
                     width: parent.width - 21px;
                     height: parent.step - 6px;
                     border-radius: Theme.radius;
@@ -325,7 +345,7 @@ export component App inherits Window {
                     RailTab {
                         label: "Download";
                         kind: Motion.arrow;
-                        checked: root.page == 0;
+                        checked: root.tab-index == 0;
                         go => { root.page = 0; }
                     }
                     RailTab {
@@ -366,19 +386,49 @@ export component App inherits Window {
                         VerticalLayout {
                             padding: 18px;
                             spacing: 16px;
-                            VerticalLayout {
-                                spacing: 5px;
-                                Label {
-                                    text: !Prefs.s.watch ? "Tab detection is off" : has-tab ? tab.site : "No browser page found";
-                                    size: 12px;
-                                    color: Theme.muted;
+                            HorizontalLayout {
+                                preview := Rectangle {
+                                    // The preview opens to this width when the thumbnail arrives.
+                                    property <float> t: root.has-thumb ? 1 : 0;
+                                    animate t { duration: Theme.slow; easing: ease-out-quart; }
+                                    width: 176px * t;
+                                    height: 90px * t;
+                                    clip: true;
+                                    Rectangle {
+                                        x: 0;
+                                        width: 160px;
+                                        height: 90px;
+                                        border-radius: min(Theme.radius, 16px);
+                                        clip: true;
+                                        Image { source: root.thumb; width: 100%; height: 100%; image-fit: cover; opacity: preview.t; }
+                                        if root.length != "": Rectangle {
+                                            x: parent.width - self.width - 6px;
+                                            y: parent.height - self.height - 6px;
+                                            width: time.preferred-width + 10px;
+                                            height: 18px;
+                                            border-radius: 5px;
+                                            background: #000000c8;
+                                            time := Text { text: root.length; color: #ffffff; font-size: 11px; font-weight: 600; }
+                                        }
+                                    }
                                 }
-                                Label {
-                                    text: !Prefs.s.watch ? "Turn it on in Settings, or paste a link below."
-                                        : has-tab ? tab.title : "Open a video in your browser and it appears here.";
-                                    size: 18px;
-                                    font-weight: 600;
-                                    wrap: word-wrap;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    spacing: 5px;
+                                    Label {
+                                        text: !Prefs.s.watch ? "Tab detection is off" : has-tab ? tab.site : "No browser page found";
+                                        size: 12px;
+                                        color: Theme.muted;
+                                    }
+                                    Label {
+                                        text: !Prefs.s.watch ? "Turn it on in Settings, or paste a link below."
+                                            : has-tab ? tab.title : "Open a video in your browser and it appears here.";
+                                        size: 18px;
+                                        font-weight: 600;
+                                        wrap: word-wrap;
+                                        max-height: 68px * Theme.scale;
+                                    }
                                 }
                             }
                             HorizontalLayout {
@@ -394,9 +444,26 @@ export component App inherits Window {
                                 }
                                 DownloadButton {
                                     horizontal-stretch: 1;
-                                    label: !has-tab || tab.is-video ? "Download" : "Try this page";
-                                    enabled: has-tab;
+                                    label: !has-tab || tab.is-video ? "Download" : tab.is-playlist ? "Choose videos" : "Look for videos";
+                                    opens: has-tab && !tab.is-video;
+                                    enabled: has-tab && (tab.is-video || root.ready);
                                     go => { root.download-tab(); }
+                                }
+                                if tab.is-video && tab.is-playlist: Press {
+                                    label: "Choose videos from the playlist";
+                                    width: 112px * Theme.scale;
+                                    height: 42px;
+                                    border-radius: Theme.radius;
+                                    enabled: root.ready;
+                                    opacity: self.enabled ? 1 : 0.35;
+                                    background: self.hover ? Theme.line : Theme.field;
+                                    clicked => { root.tab-playlist(); }
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        spacing: 8px;
+                                        VerticalLayout { alignment: center; Icon { source: @image-url("icons/list-video.svg"); colorize: Theme.text; } }
+                                        Label { text: "Playlist"; }
+                                    }
                                 }
                             }
                         }
@@ -430,6 +497,12 @@ export component App inherits Window {
                                 }
                             }
                             if input.bad: Label { text: "Not a web link"; size: 12px; color: Theme.error; }
+                            if root.has-playlist(input.text): IconButton {
+                                label: "Choose videos from the playlist";
+                                enabled: root.ready;
+                                icon: @image-url("icons/list-video.svg");
+                                clicked => { root.link-playlist(input.text); }
+                            }
                             IconButton {
                                 label: self.on ? "Download link" : "Paste link";
                                 icon: @image-url("icons/clipboard-paste.svg");
@@ -448,19 +521,10 @@ export component App inherits Window {
                     }
                 }
 
-                Page {
+                queue-page := Page {
                     title: "Queue";
                     open: root.page == 1;
                     if root.jobs.length == 0: Label { text: "Nothing here yet. Downloads that you start appear in this list."; color: Theme.muted; }
-                    if root.jobs.length > 0: Group {
-                        for job[i] in root.jobs: JobRow {
-                            job: job;
-                            first: i == 0;
-                            toggle => { root.toggle(i); }
-                            remove => { root.remove(i); }
-                            reveal => { root.reveal-job(i); }
-                        }
-                    }
                     if root.jobs.length > 0: Group {
                         Row {
                             first: true;
@@ -480,6 +544,72 @@ export component App inherits Window {
                             title: "Clear finished downloads";
                             detail: "Your files stay on the disk";
                             MotionButton { label: "Clear finished"; kind: Motion.lid; clicked => { root.clear-finished(); } }
+                        }
+                    }
+                    Rows {
+                        count: root.jobs.length;
+                        row-height: 2 * Theme.pad + 34px * Theme.scale;
+                        scroll: queue-page.scroll;
+                        for slot in self.slots: JobRow {
+                            property <int> i: parent.item(slot);
+                            y: i * parent.row-height;
+                            height: parent.row-height;
+                            job: root.jobs[i];
+                            first: i == 0;
+                            toggle => { root.toggle(i); }
+                            remove => { root.remove(i); }
+                            reveal => { root.reveal-job(i); }
+                        }
+                    }
+                }
+
+                list-page := Page {
+                    title: root.list-title;
+                    open: root.page == 4;
+                    back: true;
+                    go-back => { root.close-list(); }
+                    HorizontalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            alignment: center;
+                            Segments {
+                                name: "Format";
+                                options: ["Best", "1080p", "Audio"];
+                                current: Prefs.s.preset;
+                                picked(i) => { Prefs.s.preset = i; Prefs.save(); }
+                            }
+                        }
+                        DownloadButton {
+                            horizontal-stretch: 1;
+                            label: root.picked == 0 ? "Download" : "Download " + root.picked + (root.picked == 1 ? " video" : " videos");
+                            enabled: root.picked > 0 && !root.list-busy;
+                            go => { root.download-list(); }
+                        }
+                    }
+                    Group {
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/list-checks.svg");
+                            title: root.list-busy ? "Reading the list" : root.picked + " of " + root.entries.length + " chosen";
+                            detail: root.list-busy ? root.entries.length + " found" : "";
+                            Check { label: "Choose all"; checked: root.picked > 0; clicked => { root.pick-all(); } }
+                        }
+                    }
+                    Rows {
+                        count: root.entries.length;
+                        row-height: 2 * Theme.pad + 34px * Theme.scale;
+                        scroll: list-page.scroll;
+                        for slot in self.slots: Row {
+                            property <int> i: parent.item(slot);
+                            property <Entry> entry: root.entries[i];
+                            y: i * parent.row-height;
+                            height: parent.row-height;
+                            first: i == 0;
+                            icon: @image-url("icons/list-video.svg");
+                            title: (i + 1) + ". " + entry.title;
+                            detail: entry.detail;
+                            opacity: entry.available ? 1 : 0.45;
+                            Check { label: entry.title; enabled: entry.available; checked: entry.on; clicked => { root.pick(i); } }
                         }
                     }
                 }
@@ -612,6 +742,12 @@ export component App inherits Window {
                             Check { label: "A folder for each channel"; checked: Prefs.s.channel-folders; clicked => { Prefs.s.channel-folders = !Prefs.s.channel-folders; Prefs.save(); } }
                         }
                         Row {
+                            icon: @image-url("icons/list-video.svg");
+                            title: "A folder for each playlist";
+                            detail: "Also puts the number of each video in its file name";
+                            Check { label: "A folder for each playlist"; checked: Prefs.s.playlist-folders; clicked => { Prefs.s.playlist-folders = !Prefs.s.playlist-folders; Prefs.save(); } }
+                        }
+                        Row {
                             icon: @image-url("icons/music.svg");
                             title: "Audio format";
                             Segments {
@@ -647,8 +783,14 @@ export component App inherits Window {
                             first: true;
                             icon: @image-url("icons/globe.svg");
                             title: "Find the open browser tab";
-                            detail: "Reads only the address bar. Nothing is stored or sent";
+                            detail: "Reads only the title and the address bar of the browser";
                             Check { label: "Find the open browser tab"; checked: Prefs.s.watch; clicked => { Prefs.s.watch = !Prefs.s.watch; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/image.svg");
+                            title: "Preview of the open video";
+                            detail: "Gets the thumbnail and length from YouTube for each video that you open";
+                            Check { label: "Preview of the open video"; checked: Prefs.s.preview; clicked => { Prefs.s.preview = !Prefs.s.preview; Prefs.save(); } }
                         }
                         Row {
                             icon: @image-url("icons/square-stack.svg");
@@ -687,6 +829,118 @@ export component App inherits Window {
                             title: "Reset all settings";
                             detail: "Also resets the look of the app";
                             MotionButton { label: "Reset all settings"; kind: Motion.undo; clicked => { root.reset(); } }
+                        }
+                    }
+                    Group {
+                        title: "Advanced";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/flask-conical.svg");
+                            title: "Advanced mode";
+                            detail: "Settings normal people don't need.";
+                            Check { label: "Advanced mode"; checked: Prefs.s.advanced; clicked => { Prefs.s.advanced = !Prefs.s.advanced; Prefs.save(); } }
+                        }
+                    }
+                    // Opens and closes smoothly. The settings have no effect while the mode is off.
+                    Rectangle {
+                        property <float> t: Prefs.s.advanced ? 1 : 0;
+                        animate t { duration: Theme.slow; easing: ease-out-quart; }
+                        height: more.preferred-height * t;
+                        opacity: t;
+                        visible: t > 0.01;
+                        clip: true;
+                        more := Group {
+                            y: 0;
+                            width: 100%;
+                            height: self.preferred-height;
+                        Row {
+                            icon: @image-url("icons/film.svg");
+                            title: "Video codec";
+                            detail: "The app uses it when the site has it";
+                            Segments {
+                                name: "Video codec";
+                                width: 250px * Theme.scale;
+                                options: ["Auto", "H.264", "VP9", "AV1"];
+                                current: Prefs.s.codec;
+                                picked(i) => { Prefs.s.codec = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/package.svg");
+                            title: "File type";
+                            Segments {
+                                name: "File type";
+                                width: 190px * Theme.scale;
+                                options: ["Auto", "MP4", "MKV"];
+                                current: Prefs.s.container;
+                                picked(i) => { Prefs.s.container = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/monitor.svg");
+                            title: "Highest resolution";
+                            detail: "For Best quality only";
+                            Segments {
+                                name: "Highest resolution";
+                                width: 310px * Theme.scale;
+                                options: ["Any", "4K", "1440p", "720p", "480p"];
+                                current: Prefs.s.resolution;
+                                picked(i) => { Prefs.s.resolution = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/clapperboard.svg");
+                            title: "Highest frame rate";
+                            Segments {
+                                name: "Highest frame rate";
+                                width: 160px * Theme.scale;
+                                options: ["Any", "30 fps"];
+                                current: Prefs.s.frame-rate;
+                                picked(i) => { Prefs.s.frame-rate = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/layers-2.svg");
+                            title: "Parts at the same time";
+                            detail: "For each download. More can be faster, or the site can block you";
+                            Segments {
+                                name: "Parts at the same time";
+                                width: 190px * Theme.scale;
+                                options: ["1", "4", "8", "16"];
+                                current: Prefs.s.parts;
+                                picked(i) => { Prefs.s.parts = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/gauge.svg");
+                            title: "Speed limit";
+                            detail: "For each download, in MB/s";
+                            Segments {
+                                name: "Speed limit";
+                                width: 200px * Theme.scale;
+                                options: ["Off", "1", "5", "10"];
+                                current: Prefs.s.speed;
+                                picked(i) => { Prefs.s.speed = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/cookie.svg");
+                            title: "Use your Firefox sign-in";
+                            detail: "For private or age-limited videos. yt-dlp reads your Firefox cookies";
+                            Check { label: "Use your Firefox sign-in"; checked: Prefs.s.cookies; clicked => { Prefs.s.cookies = !Prefs.s.cookies; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/terminal.svg");
+                            title: "More yt-dlp options";
+                            detail: "Press Enter to save";
+                            TextField {
+                                name: "More yt-dlp options";
+                                hint: "--write-description";
+                                width: 300px;
+                                text: Prefs.s.extra;
+                                accepted(t) => { Prefs.s.extra = t; Prefs.save(); }
+                            }
+                        }
                         }
                     }
                 }

@@ -11,6 +11,8 @@ pub enum Event {
     Copied(String),
     /// The user started the app a second time.
     Show,
+    /// The setup program wants to replace or remove the app.
+    Quit,
 }
 
 #[derive(Default)]
@@ -106,6 +108,8 @@ mod win {
             let mut hotkey = 0;
             let mut copied = GetClipboardSequenceNumber();
             SetTimer(None, 0, 400, None);
+            // installer/tabrip.nsi uses the same name.
+            let quit = CreateEventW(None, false, false, w!("Local\\tabrip-quit")).unwrap_or_default();
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).0 > 0 {
                 if m.message == WM_HOTKEY {
@@ -132,6 +136,9 @@ mod win {
                 let show = INSTANCE.load(Relaxed);
                 if show != 0 && WaitForSingleObject(HANDLE(show as _), 0) == WAIT_OBJECT_0 {
                     event(Event::Show);
+                }
+                if !quit.is_invalid() && WaitForSingleObject(quit, 0) == WAIT_OBJECT_0 {
+                    event(Event::Quit);
                 }
             }
         });

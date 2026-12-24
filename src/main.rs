@@ -190,6 +190,7 @@ impl State {
             desktop::Event::Hotkey => self.download_from_anywhere(),
             desktop::Event::HotkeyTaken => self.toast("These keys do not work", "Another program uses them. Choose other keys in Settings.", "", true),
             desktop::Event::Show => self.show_window(),
+            desktop::Event::Quit => { let _ = slint::quit_event_loop(); }
             desktop::Event::Copied(text) => {
                 let Some(url) = tab::normalize(&text).filter(|u| tab::kind(u).0) else { return };
                 // The user can already download the open tab with one click.

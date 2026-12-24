@@ -1,5 +1,5 @@
 ; Makes tabrip-setup.exe. It installs for one user, so Windows does not ask for administrator rights.
-; makensis -DEXE=path\to\tabrip.exe -DVERSION=0.4.4 -DOUT=tabrip-setup.exe installer/tabrip.nsi
+; makensis -DEXE=path\to\tabrip.exe -DVERSION=0.5.0 -DOUT=tabrip-setup.exe installer/tabrip.nsi
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"

@@ -987,3 +987,87 @@ msgstr "Les projets que tabrip utilise"
 
 msgid "Open"
 msgstr "Ouvrir"
+
+msgid "Songs"
+msgstr "Musique"
+
+msgid "Find the song"
+msgstr "Trouver la chanson"
+
+msgid "Open a video in your browser, or paste a link here."
+msgstr "Ouvrez une vidéo dans le navigateur ou collez un lien ici."
+
+msgid "Paste a video link and press Enter"
+msgstr "Collez un lien vidéo et appuyez sur Entrée"
+
+msgid "Use the open tab"
+msgstr "Utiliser l'onglet ouvert"
+
+msgid "Moment with the music"
+msgstr "Moment avec la musique"
+
+msgid "Play this part"
+msgstr "Lire cette partie"
+
+msgid "Click where the music plays"
+msgstr "Cliquez là où la musique joue"
+
+msgid "Listening"
+msgstr "Écoute en cours"
+
+msgid "Copy the name"
+msgstr "Copier le nom"
+
+msgid "Open in Shazam"
+msgstr "Ouvrir dans Shazam"
+
+msgid "Shazam gets a fingerprint of 12 seconds, not the sound or the link."
+msgstr "Shazam reçoit une empreinte de 12 secondes, pas le son ni le lien."
+
+msgid "Opening the video"
+msgstr "Ouverture de la vidéo"
+
+msgid "Wait until the download tools are installed"
+msgstr "Attendez l'installation des outils de téléchargement"
+
+msgid "This is not a link"
+msgstr "Ce n'est pas un lien"
+
+msgid "Copy the address of a video, then paste it here."
+msgstr "Copiez l'adresse d'une vidéo, puis collez-la ici."
+
+msgid "Listed by the site"
+msgstr "Indiquée par le site"
+
+msgid "At {}"
+msgstr "À {}"
+
+msgid "No song found at {}. Try a moment with clear music and no talking"
+msgstr "Aucune chanson trouvée à {}. Essayez un moment avec de la musique claire, sans paroles parlées"
+
+msgid "This does not work with live videos"
+msgstr "Cela ne marche pas avec les vidéos en direct"
+
+msgid "This video has no sound that the app can read"
+msgstr "Cette vidéo n'a pas de son que l'app peut lire"
+
+msgid "Could not read the sound of this video"
+msgstr "Impossible de lire le son de cette vidéo"
+
+msgid "Too many searches. Wait some minutes, then try again"
+msgstr "Trop de recherches. Attendez quelques minutes, puis réessayez"
+
+msgid "No connection to Shazam. Check your internet, then try again"
+msgstr "Pas de connexion à Shazam. Vérifiez votre internet, puis réessayez"
+
+msgid "Shazam did not accept the search, code {}"
+msgstr "Shazam a refusé la recherche, code {}"
+
+msgid "Shazam gave an answer that the app does not know"
+msgstr "Shazam a donné une réponse que l'app ne connaît pas"
+
+msgid "Finds songs. GNU GPL 3 or later. Not connected with Shazam"
+msgstr "Trouve les chansons. GNU GPL 3 ou plus. Sans lien avec Shazam"
+
+msgid "Choose another video"
+msgstr "Choisir une autre vidéo"

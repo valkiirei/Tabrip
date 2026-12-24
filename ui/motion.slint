@@ -2,7 +2,7 @@
 import { Prefs, Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 
-export enum Motion { arrow, layers, brush, gear, drop, lid, undo, refresh, sliders, snip }
+export enum Motion { arrow, layers, brush, gear, drop, lid, undo, refresh, sliders, snip, note }
 
 export component MotionIcon inherits Rectangle {
     in property <Motion> kind;
@@ -97,6 +97,24 @@ export component MotionIcon inherits Rectangle {
         size: root.size;
         colorize: tint;
         source: frames[min(floor(out * 3), 2)];
+    }
+    // The note hops, and its sound waves come out.
+    if kind == Motion.note: Rectangle {
+        Icon {
+            size: root.size;
+            y: out * -4 * u;
+            colorize: tint;
+            source: on ? @image-url("icons/music-on.svg") : @image-url("icons/music.svg");
+        }
+        for side in 2: Rectangle {
+            x: (side == 0 ? 1 - 4 * out : 21 + 4 * out) * u;
+            y: (12 - 5 * out) * u;
+            width: 2 * u;
+            height: 10 * out * u;
+            border-radius: u;
+            background: Theme.accent;
+            opacity: out;
+        }
     }
     if kind == Motion.drop: Rectangle {
         Icon { size: root.size; colorize: tint; source: @image-url("icons/part-tray.svg"); }

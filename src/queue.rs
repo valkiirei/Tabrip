@@ -563,7 +563,7 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
 }
 
 /// Where the tools are, and the sign-in.
-fn source(s: &Settings) -> Vec<String> {
+pub fn source(s: &Settings) -> Vec<String> {
     let mut a: Vec<String> = vec![];
     let mut add = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     let path = |p: &Path| p.to_string_lossy().to_string();

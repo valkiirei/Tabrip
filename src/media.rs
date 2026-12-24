@@ -12,6 +12,13 @@ pub fn ffmpeg() -> Result<Command, String> {
     Ok(c)
 }
 
+/// Some sites give a file only with the headers that yt-dlp used. They go before the `-i` of an address.
+pub fn headers(c: &mut Command, headers: &str) {
+    if !headers.is_empty() {
+        c.args(["-headers", headers]);
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Info {
     pub seconds: f64,

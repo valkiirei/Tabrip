@@ -8,6 +8,7 @@ mod playlist;
 mod preview;
 mod queue;
 mod settings;
+mod song;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod tab;
 mod tools;
@@ -45,10 +46,14 @@ struct State {
     autostart: Cell<bool>,
     preset_names: Rc<VecModel<SharedString>>,
     editor: RefCell<Option<editor::Editor>>,
+    song: RefCell<Target>,
+    song_source: RefCell<Option<song::Source>>,
+    player: RefCell<Option<editor::Editor>>,
+    songs: Rc<VecModel<Found>>,
     tray: RefCell<Option<Tray>>,
 }
 
-/// The video in the Exact tab.
+/// The video in the Exact tab or the Songs tab.
 #[derive(Default)]
 struct Target {
     url: String,
@@ -308,6 +313,152 @@ impl State {
         if save {
             write_list("presets.json", &*presets);
         }
+    }
+
+    // The Songs tab.
+
+    /// Without a link, it uses the open tab, but only when no other video is there. The user can want to keep the list.
+    fn open_song(self: &Rc<Self>, link: &str) {
+        let app = self.app.unwrap();
+        app.set_page(SONG_PAGE);
+        let tab = app.get_tab();
+        match tab::normalize(link) {
+            Some(url) => self.read_song(&url, &url),
+            None if !link.trim().is_empty() => self.toast("This is not a link", "Copy the address of a video, then paste it here.", "", true),
+            None if tab.is_video && self.song.borrow().url.is_empty() => self.read_song(&tab.url, &tab.title),
+            None => {}
+        }
+    }
+
+    fn close_song(&self) -> i32 {
+        *self.player.borrow_mut() = None;
+        *self.song_source.borrow_mut() = None;
+        let mut t = self.song.borrow_mut();
+        t.run += 1;
+        if let Some(mut p) = t.process.take() {
+            let _ = p.kill();
+            let _ = p.wait();
+        }
+        t.run
+    }
+
+    /// Asks yt-dlp for the addresses of the picture and the sound. Nothing is downloaded.
+    fn read_song(self: &Rc<Self>, url: &str, title: &str) {
+        let app = self.app.unwrap();
+        if !app.get_ready() {
+            app.set_song_note(tr("Wait until the download tools are installed").into());
+            return;
+        }
+        let run = self.close_song();
+        self.song.borrow_mut().url = url.into();
+        self.songs.clear();
+        app.set_song_url(url.into());
+        app.set_song_title(title.into());
+        app.set_song_note(tr("Opening the video").into());
+        app.set_song_seconds(0.0);
+        app.set_song_at(0.0);
+        app.set_song_picture(false);
+        app.set_song_playing(false);
+        app.set_song_playhead(-1.0);
+        app.set_song_searching(false);
+        app.set_song_frame(Default::default());
+        app.set_song_strip(Default::default());
+        let weak = self.app.clone();
+        let result = song::open(url, &self.settings(), move |s| {
+            let _ = weak.upgrade_in_event_loop(move |_| with_state(|st| st.song_opened(run, s)));
+        });
+        match result {
+            Ok(p) => self.song.borrow_mut().process = Some(p),
+            Err(e) => self.song_opened(run, Err(e)),
+        }
+    }
+
+    fn song_opened(&self, run: i32, result: Result<song::Source, String>) {
+        if self.song.borrow().run != run {
+            return;
+        }
+        let run = self.close_song();
+        let app = self.app.unwrap();
+        let source = match result {
+            Ok(s) => s,
+            Err(e) => return app.set_song_note(tr(queue::explain(&e).0).into()),
+        };
+        app.set_song_title(source.title.as_str().into());
+        app.set_song_note("".into());
+        app.set_song_seconds(source.info.seconds as f32);
+        app.set_song_picture(source.info.width > 0 && !source.picture.is_empty());
+        if let Some(s) = &source.listed {
+            self.add_song(s, tr("Listed by the site"));
+        }
+        let weak = self.app.clone();
+        let info = media::Info { width: if source.picture.is_empty() { 0 } else { source.info.width }, ..source.info };
+        *self.player.borrow_mut() = Some(editor::Editor::remote(source.picture.as_str().into(), source.sound.as_str().into(), source.headers.clone(), info, move |show| {
+            let _ = weak.upgrade_in_event_loop(move |a| with_state(|s| {
+                // Late pictures of a video that was closed.
+                if s.song.borrow().run != run {
+                    return;
+                }
+                match show {
+                    editor::Show::Frame(p) => a.set_song_frame(slint::Image::from_rgb8(p)),
+                    editor::Show::Strip(p) => a.set_song_strip(slint::Image::from_rgb8(p)),
+                    editor::Show::Playhead(at) => {
+                        a.set_song_playing(at.is_some());
+                        a.set_song_playhead(at.unwrap_or(-1.0) as f32);
+                    }
+                }
+            }));
+        }));
+        *self.song_source.borrow_mut() = Some(source);
+    }
+
+    /// The newest song is on top, and each song is in the list one time.
+    fn add_song(&self, s: &song::Song, moment: String) {
+        let detail = [&s.artist, &s.album].iter().filter(|t| !t.is_empty()).map(|t| t.as_str()).collect::<Vec<_>>().join(", ");
+        let found = Found { title: s.title.as_str().into(), detail: detail.into(), artist: s.artist.as_str().into(), moment: moment.into(), link: s.link.as_str().into() };
+        if let Some(i) = self.songs.iter().position(|f| f.title == found.title && f.artist == found.artist) {
+            self.songs.remove(i);
+        }
+        self.songs.insert(0, found);
+    }
+
+    fn play_song(&self) {
+        let app = self.app.unwrap();
+        let player = self.player.borrow();
+        let Some(e) = player.as_ref() else { return };
+        if app.get_song_playing() {
+            return e.stop();
+        }
+        let at = app.get_song_at() as f64;
+        app.set_song_playing(true);
+        e.play(at, (at + song::PART).min(e.info.seconds));
+    }
+
+    fn find_song(&self) {
+        let app = self.app.unwrap();
+        let Some(source) = self.song_source.borrow().clone() else { return };
+        if app.get_song_searching() {
+            return;
+        }
+        // Near the end, the search uses the last part.
+        let at = (app.get_song_at() as f64).min(source.info.seconds - song::PART).max(0.0);
+        let (run, weak) = (self.song.borrow().run, self.app.clone());
+        app.set_song_searching(true);
+        app.set_song_note("".into());
+        thread::spawn(move || {
+            let result = song::find(&source, at);
+            let _ = weak.upgrade_in_event_loop(move |a| with_state(|st| {
+                if st.song.borrow().run != run {
+                    return;
+                }
+                a.set_song_searching(false);
+                let time = editor::show_time(at.floor() as f32);
+                match result {
+                    Ok(Some(s)) => st.add_song(&s, tr(&format!("At {time}"))),
+                    Ok(None) => a.set_song_note(tr(&format!("No song found at {time}. Try a moment with clear music and no talking")).into()),
+                    Err(e) => a.set_song_note(tr(queue::explain(&e).0).into()),
+                }
+            }));
+        });
     }
 
     // The editor.
@@ -588,6 +739,9 @@ impl State {
         if app.get_page() == 2 {
             with_state(|s| s.open_exact(""));
         }
+        if app.get_page() == SONG_PAGE {
+            with_state(|s| s.open_song(""));
+        }
     }
 
     /// A known video goes to the queue. For all other pages, look for the videos on the page first.
@@ -735,6 +889,7 @@ impl State {
 }
 
 const LIST_PAGE: i32 = 6;
+const SONG_PAGE: i32 = 8;
 
 fn app_note() -> String {
     format!("This is the newest version, {}", env!("CARGO_PKG_VERSION"))
@@ -844,6 +999,10 @@ fn main() -> Result<(), slint::PlatformError> {
         autostart: Cell::new(false),
         preset_names: Default::default(),
         editor: Default::default(),
+        song: Default::default(),
+        song_source: Default::default(),
+        player: Default::default(),
+        songs: Default::default(),
         tray: Default::default(),
     });
     STATE.set(Some(state.clone()));
@@ -852,6 +1011,7 @@ fn main() -> Result<(), slint::PlatformError> {
     app.set_toasts(state.toasts.clone().into());
 
     app.set_presets(state.preset_names.clone().into());
+    app.set_songs(state.songs.clone().into());
     state.show_presets(false);
     
     app.global::<Clock>().on_show(|t| editor::show_time(t).into());
@@ -910,6 +1070,24 @@ fn main() -> Result<(), slint::PlatformError> {
             st.show_presets(true);
         }
     });
+    on!(app, on_open_song, |st, link| st.open_song(&link));
+    on!(app, on_song_from_tab, |st| {
+        let tab = st.app.unwrap().get_tab();
+        st.read_song(&tab.url, &tab.title);
+    });
+    on!(app, on_close_song, |st| {
+        st.close_song();
+        st.song.borrow_mut().url.clear();
+        st.songs.clear();
+        let app = st.app.unwrap();
+        app.set_song_url("".into());
+        app.set_song_title("".into());
+        app.set_song_note("".into());
+        app.set_song_seconds(0.0);
+    });
+    on!(app, on_song_seek, |st, at| if let Some(e) = &*st.player.borrow() { e.seek(at as f64) });
+    on!(app, on_song_play, |st| st.play_song());
+    on!(app, on_find_song, |st| st.find_song());
     on!(app, on_edit_choose, |st| choose_video(st.app.clone(), st.settings().folder.to_string()));
     on!(app, on_edit_open, |st, file| st.edit(file.as_str().into()));
     on!(app, on_edit_job, |st, i| {
@@ -1069,6 +1247,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let result = slint::run_event_loop_until_quit();
     state.close_list();
     state.close_exact();
+    state.close_song();
     *state.editor.borrow_mut() = None;
     state.queue.borrow_mut().shut_down();
     result

@@ -88,6 +88,7 @@ out = [
     "yt-dlp, FFmpeg and Deno are not part of tabrip. The app downloads them from their projects.",
     "tabrip\n\n" + read(ROOT / "LICENSE"),
     "Lucide icons, https://lucide.dev\n\n" + read(ROOT / "ui/icons/LICENSE"),
+    "SongRec by marin-m, https://github.com/marin-m/SongRec\n\nThe fingerprint method in src/song.rs comes from SongRec. It uses the GNU General Public License 3 or later. The text is above.",
     "Inter font, https://rsms.me/inter\n\n" + read(ROOT / "ui/fonts/LICENSE.txt"),
 ]
 for text, group in sorted(groups.items(), key=lambda g: g[1][0]["name"]):

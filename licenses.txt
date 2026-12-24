@@ -729,6 +729,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ================================================================================
+SongRec by marin-m, https://github.com/marin-m/SongRec
+
+The fingerprint method in src/song.rs comes from SongRec. It uses the GNU General Public License 3 or later. The text is above.
+
+================================================================================
 Inter font, https://rsms.me/inter
 
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/

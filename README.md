@@ -110,9 +110,9 @@ To show a sample video page, run this command:
 
 Install NSIS, then run this command:
 
-    makensis -DEXE=<full path to tabrip.exe> -DVERSION=0.4.3 -DOUT=tabrip-setup.exe installer/tabrip.nsi
+    makensis -DEXE=<full path to tabrip.exe> -DVERSION=0.4.4 -DOUT=tabrip-setup.exe installer/tabrip.nsi
 
-For the app update, publish a GitHub release with the tag `v0.4.3` and the file `tabrip.exe`. The app compares the SHA-256 checksum from GitHub with the file.
+For the app update, publish a GitHub release with the tag `v0.4.4` and the file `tabrip.exe`. The app compares the SHA-256 checksum from GitHub with the file.
 
 ## Problem reports
 
@@ -126,7 +126,10 @@ The copy button next to a failed download copies a report. The report contains t
 
 tabrip uses the GNU General Public License, version 3. Refer to `LICENSE`.
 
-Licenses of included files:
-
-- Icons: Lucide, ISC license. Refer to `ui/icons/LICENSE`.
+- Icons and the arrow of the logo: Lucide, ISC license. Refer to `ui/icons/LICENSE`.
 - Font: Inter, SIL Open Font License. Refer to `ui/fonts/LICENSE.txt`.
+- All other licenses: refer to `licenses.txt`. The credits page in Settings opens this file, and the installer copies it.
+
+After a change of `Cargo.lock`, make `licenses.txt` again:
+
+    python3 installer/licenses.py

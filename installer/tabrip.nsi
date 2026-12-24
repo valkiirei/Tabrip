@@ -1,5 +1,5 @@
 ; Makes tabrip-setup.exe. It installs for one user, so Windows does not ask for administrator rights.
-; makensis -DEXE=path\to\tabrip.exe -DVERSION=0.4.3 -DOUT=tabrip-setup.exe installer/tabrip.nsi
+; makensis -DEXE=path\to\tabrip.exe -DVERSION=0.4.4 -DOUT=tabrip-setup.exe installer/tabrip.nsi
 Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
@@ -84,6 +84,7 @@ Section
   Call CloseApp
   SetOutPath "$INSTDIR"
   File "/oname=tabrip.exe" "${EXE}"
+  File "..\licenses.txt"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   CreateShortcut "$SMPROGRAMS\tabrip.lnk" "$INSTDIR\tabrip.exe"
   WriteRegStr HKCU "${UNINSTALL}" "DisplayName" "tabrip"
@@ -99,6 +100,7 @@ Section "Uninstall"
   Call un.CloseApp
   Delete "$INSTDIR\tabrip.exe"
   Delete "$INSTDIR\tabrip.old"
+  Delete "$INSTDIR\licenses.txt"
   Delete "$INSTDIR\uninstall.exe"
   RMDir "$INSTDIR"
   Delete "$SMPROGRAMS\tabrip.lnk"

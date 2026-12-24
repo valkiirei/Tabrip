@@ -248,7 +248,7 @@ msgid "For each download, in MB/s"
 msgstr "Para cada descarga, en MB/s"
 
 msgid "For each download. More can be faster, or the site can block you"
-msgstr "Para cada descarga. Más puede ser más rápido, o el sitio puede bloquearte"
+msgstr "Por descarga. Más es más rápido, pero el sitio puede bloquearte"
 
 msgid "For example, Audio for one site and Best for another"
 msgstr "Por ejemplo, Audio para un sitio y Mejor para otro"
@@ -930,3 +930,60 @@ msgstr "La versión nueva se dañó en el camino. Reinténtalo"
 
 msgid "Could not install {}: {}"
 msgstr "No se pudo instalar {}: {}"
+
+msgid "Credits and license"
+msgstr "Créditos y licencia"
+
+msgid "Free software, under the GNU GPL 3"
+msgstr "Software libre, con la GNU GPL 3"
+
+msgid "You can use, share and change it. It has no warranty."
+msgstr "Puedes usarlo, compartirlo y cambiarlo. No tiene garantía."
+
+msgid "License texts"
+msgstr "Ver licencias"
+
+msgid "Source code"
+msgstr "Código fuente"
+
+msgid "Copyright 2026 valkiirei"
+msgstr "Copyright 2026 valkiirei"
+
+msgid "In the app"
+msgstr "En la app"
+
+msgid "The window and its controls. GNU GPL 3"
+msgstr "La ventana y sus controles. GNU GPL 3"
+
+msgid "The icons and the arrow of the logo. ISC License"
+msgstr "Los iconos y la flecha del logo. Licencia ISC"
+
+msgid "The font. SIL Open Font License 1.1"
+msgstr "La fuente. SIL Open Font License 1.1"
+
+msgid "The language and 247 packages. Mostly MIT and Apache 2.0"
+msgstr "El lenguaje y 247 paquetes. Casi todos MIT y Apache 2.0"
+
+msgid "Downloaded when tabrip needs them"
+msgstr "Se descargan cuando tabrip los necesita"
+
+msgid "Gets the videos. Unlicense, and GNU GPL 3 for the Windows version"
+msgstr "Obtiene los vídeos. Unlicense, y GNU GPL 3 en la versión de Windows"
+
+msgid "Joins, cuts and converts. GNU GPL 3"
+msgstr "Une, corta y convierte. GNU GPL 3"
+
+msgid "Runs the code that YouTube needs. MIT License"
+msgstr "Ejecuta el código que YouTube necesita. Licencia MIT"
+
+msgid "The times of sponsored parts. CC BY-NC-SA 4.0"
+msgstr "Los tiempos de las partes patrocinadas. CC BY-NC-SA 4.0"
+
+msgid "About"
+msgstr "Acerca de"
+
+msgid "The projects that tabrip uses"
+msgstr "Los proyectos que usa tabrip"
+
+msgid "Open"
+msgstr "Abrir"

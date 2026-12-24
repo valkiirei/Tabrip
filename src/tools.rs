@@ -195,6 +195,19 @@ pub fn reveal(path: &Path) {
 
 #[cfg(test)]
 mod tests {
+    /// If this fails, run `python3 installer/licenses.py`.
+    #[test]
+    fn licenses_match_the_packages() {
+        let lock = include_str!("../Cargo.lock").replace("\r\n", "\n");
+        let packages: Vec<_> = include_str!("../licenses.txt").lines().filter_map(|l| l.strip_prefix("Package ")).collect();
+        assert!(include_str!("../ui/app.slint").contains(&format!("and {} packages", packages.len())));
+        for p in packages {
+            let (name, rest) = p.split_once(' ').unwrap();
+            let version = rest.split(' ').next().unwrap();
+            assert!(lock.contains(&format!("name = \"{name}\"\nversion = \"{version}\"\n")), "{p}");
+        }
+    }
+
     #[test]
     fn compares_versions() {
         assert!(super::newer("0.10.0", "0.9.9") && super::newer("1.0", "0.9.9"));

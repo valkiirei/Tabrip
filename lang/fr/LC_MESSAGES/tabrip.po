@@ -930,3 +930,60 @@ msgstr "La nouvelle version a été abîmée en route. Réessayez"
 
 msgid "Could not install {}: {}"
 msgstr "Impossible d'installer {} : {}"
+
+msgid "Credits and license"
+msgstr "Crédits et licence"
+
+msgid "Free software, under the GNU GPL 3"
+msgstr "Logiciel libre, sous GNU GPL 3"
+
+msgid "You can use, share and change it. It has no warranty."
+msgstr "Vous pouvez l'utiliser, le partager et le modifier. Sans garantie."
+
+msgid "License texts"
+msgstr "Voir les licences"
+
+msgid "Source code"
+msgstr "Code source"
+
+msgid "Copyright 2026 valkiirei"
+msgstr "Copyright 2026 valkiirei"
+
+msgid "In the app"
+msgstr "Dans l'app"
+
+msgid "The window and its controls. GNU GPL 3"
+msgstr "La fenêtre et ses contrôles. GNU GPL 3"
+
+msgid "The icons and the arrow of the logo. ISC License"
+msgstr "Les icônes et la flèche du logo. Licence ISC"
+
+msgid "The font. SIL Open Font License 1.1"
+msgstr "La police. SIL Open Font License 1.1"
+
+msgid "The language and 247 packages. Mostly MIT and Apache 2.0"
+msgstr "Le langage et 247 paquets. Surtout MIT et Apache 2.0"
+
+msgid "Downloaded when tabrip needs them"
+msgstr "Téléchargés quand tabrip en a besoin"
+
+msgid "Gets the videos. Unlicense, and GNU GPL 3 for the Windows version"
+msgstr "Récupère les vidéos. Unlicense, et GNU GPL 3 pour la version Windows"
+
+msgid "Joins, cuts and converts. GNU GPL 3"
+msgstr "Assemble, coupe et convertit. GNU GPL 3"
+
+msgid "Runs the code that YouTube needs. MIT License"
+msgstr "Exécute le code dont YouTube a besoin. Licence MIT"
+
+msgid "The times of sponsored parts. CC BY-NC-SA 4.0"
+msgstr "Les moments des parties sponsorisées. CC BY-NC-SA 4.0"
+
+msgid "About"
+msgstr "À propos"
+
+msgid "The projects that tabrip uses"
+msgstr "Les projets que tabrip utilise"
+
+msgid "Open"
+msgstr "Ouvrir"

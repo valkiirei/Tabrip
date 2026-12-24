@@ -992,6 +992,13 @@ fn main() -> Result<(), slint::PlatformError> {
     });
     app.on_reveal(|file| tools::reveal(Path::new(file.as_str())));
     app.on_open(|file| tools::open(Path::new(file.as_str())));
+    app.set_version(env!("CARGO_PKG_VERSION").into());
+    app.on_open_licenses(|| {
+        let file = std::env::temp_dir().join("tabrip-licenses.txt");
+        // The file can be open already, so an old copy is fine when a new one cannot be written.
+        let _ = std::fs::write(&file, include_str!("../licenses.txt"));
+        tools::open(&file);
+    });
     on!(app, on_close_toast, |st, id| {
         if let Some(i) = st.toasts.iter().position(|t| t.id == id) {
             st.toasts.remove(i);

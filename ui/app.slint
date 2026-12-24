@@ -220,6 +220,11 @@ component CheckRow inherits Row {
 }
 
 /// Slides in, waits, and slides out. It waits longer while the mouse is on it.
+component CreditRow inherits Row {
+    callback go;
+    IconButton { label: root.title; icon: @image-url("icons/external-link.svg"); clicked => { root.go(); } }
+}
+
 component ToastCard inherits Rectangle {
     in property <Toast> toast;
     callback open(string);
@@ -415,10 +420,12 @@ export component App inherits Window {
     callback reset;
     callback drag;
     callback minimize;
+    callback open-licenses;
+    in property <string> version;
     callback quit;
 
     // The playlist page (6) belongs to the Download tab.
-    property <int> tab-index: page == 6 ? 0 : page;
+    property <int> tab-index: page == 6 ? 0 : page == 7 ? 5 : page;
     property <bool> has-tab: tab.url != "";
     property <length> rail: Prefs.s.labels ? 84px : 64px;
     animate rail { duration: Theme.slow; easing: ease-out-quart; }
@@ -541,7 +548,7 @@ export component App inherits Window {
                     RailTab {
                         label: @tr("Settings");
                         kind: Motion.gear;
-                        checked: root.page == 5;
+                        checked: root.tab-index == 5;
                         go => { root.page = 5; }
                     }
                 }
@@ -698,6 +705,37 @@ export component App inherits Window {
                     }
                 }
 
+                Page {
+                    title: @tr("Credits and license");
+                    open: root.page == 7;
+                    back: true;
+                    go-back => { root.page = 5; }
+                    Group {
+                        title: "tabrip " + root.version;
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/scroll-text.svg");
+                            title: @tr("Free software, under the GNU GPL 3");
+                            detail: @tr("You can use, share and change it. It has no warranty.");
+                            Button { label: @tr("License texts"); clicked => { root.open-licenses(); } }
+                        }
+                        CreditRow { icon: @image-url("icons/terminal.svg"); title: @tr("Source code"); detail: @tr("Copyright 2026 valkiirei"); go => { root.open("https://github.com/valkiirei/Tabrip"); } }
+                    }
+                    Group {
+                        title: @tr("In the app");
+                        CreditRow { first: true; icon: @image-url("icons/app-window.svg"); title: "Slint"; detail: @tr("The window and its controls. GNU GPL 3"); go => { root.open("https://slint.dev"); } }
+                        CreditRow { icon: @image-url("icons/sparkles.svg"); title: "Lucide"; detail: @tr("The icons and the arrow of the logo. ISC License"); go => { root.open("https://lucide.dev"); } }
+                        CreditRow { icon: @image-url("icons/type.svg"); title: "Inter"; detail: @tr("The font. SIL Open Font License 1.1"); go => { root.open("https://rsms.me/inter"); } }
+                        CreditRow { icon: @image-url("icons/package.svg"); title: "Rust"; detail: @tr("The language and 247 packages. Mostly MIT and Apache 2.0"); go => { root.open("https://www.rust-lang.org"); } }
+                    }
+                    Group {
+                        title: @tr("Downloaded when tabrip needs them");
+                        CreditRow { first: true; icon: @image-url("icons/download.svg"); title: "yt-dlp"; detail: @tr("Gets the videos. Unlicense, and GNU GPL 3 for the Windows version"); go => { root.open("https://github.com/yt-dlp/yt-dlp"); } }
+                        CreditRow { icon: @image-url("icons/film.svg"); title: "FFmpeg"; detail: @tr("Joins, cuts and converts. GNU GPL 3"); go => { root.open("https://ffmpeg.org"); } }
+                        CreditRow { icon: @image-url("icons/zap.svg"); title: "Deno"; detail: @tr("Runs the code that YouTube needs. MIT License"); go => { root.open("https://deno.com"); } }
+                        CreditRow { icon: @image-url("icons/scissors.svg"); title: "SponsorBlock"; detail: @tr("The times of sponsored parts. CC BY-NC-SA 4.0"); go => { root.open("https://sponsor.ajay.app"); } }
+                    }
+                }
                 queue-page := Page {
                     title: @tr("Queue");
                     open: root.page == 1;
@@ -1390,7 +1428,8 @@ export component App inherits Window {
                         }
                     }
                     // Opens and closes smoothly. The settings have no effect while the mode is off.
-                    Rectangle {
+                    VerticalLayout {
+                    advanced := Rectangle {
                         property <float> t: Prefs.s.advanced ? 1 : 0;
                         animate t { duration: Theme.slow; easing: ease-out-quart; }
                         height: more.preferred-height * t;
@@ -1490,6 +1529,18 @@ export component App inherits Window {
                             }
                         }
                         }
+                    }
+                    Rectangle { height: 18px * advanced.t; }
+                    Group {
+                        title: @tr("About");
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/scroll-text.svg");
+                            title: @tr("Credits and license");
+                            detail: @tr("The projects that tabrip uses");
+                            Button { label: @tr("Open"); clicked => { root.page = 7; } }
+                        }
+                    }
                     }
                 }
             }

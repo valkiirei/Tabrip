@@ -15,6 +15,10 @@ This version is a design preview. Tab detection is real. Downloads are simulated
 
 The app looks for Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Zen and Chromium.
 
+## Settings
+
+The app saves your settings in `%APPDATA%\tabrip\settings.json`. To go back to the first settings, use **Reset all settings** in the Settings tab.
+
 ## Build
 
 Install Rust, then run this command:
@@ -28,3 +32,8 @@ To show a sample video page, run this command:
 ## Test
 
     cargo test
+
+## Licenses of included files
+
+- Icons: Lucide, ISC license. Refer to `ui/icons/LICENSE`.
+- Font: Inter, SIL Open Font License. Refer to `ui/fonts/LICENSE.txt`.

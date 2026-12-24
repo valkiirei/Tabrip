@@ -1,0 +1,48 @@
+import "fonts/Inter-Regular.otf";
+import "fonts/Inter-SemiBold.otf";
+
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+export struct Settings {
+    preset: int,
+    light: bool,
+    accent: int,
+    radius: float,
+    motion: int,
+    text-size: int,
+    compact: bool,
+    labels: bool,
+    watch: bool,
+    on-top: bool,
+    parallel: int,
+    auto-clear: bool,
+}
+
+export global Prefs {
+    in-out property <Settings> s;
+    callback save();
+}
+
+export global Theme {
+    out property <[color]> accents: [
+        Prefs.s.light ? #17181b : #f4f4f5, #6ea8ff, #5fd39a, #b39dff, #ff8fab, #f2c14e,
+    ];
+    property <color> pick: accents[Prefs.s.accent];
+    out property <color> accent: Prefs.s.light && Prefs.s.accent != 0 ? pick.darker(25%) : pick;
+    out property <color> on-accent: Prefs.s.light && Prefs.s.accent == 0 ? #ffffff : #0b0c0e;
+
+    out property <color> bg: Prefs.s.light ? #f5f5f6 : #090a0c;
+    out property <color> bar: Prefs.s.light ? #ececee : #101114;
+    out property <color> row: Prefs.s.light ? #ffffff : #111317;
+    out property <color> field: Prefs.s.light ? #e6e7ea : #1c1f24;
+    out property <color> line: Prefs.s.light ? #d9dade : #24272d;
+    out property <color> text: Prefs.s.light ? #17181b : #f4f4f5;
+    out property <color> muted: Prefs.s.light ? #5f636c : #8b9099;
+    out property <color> error: Prefs.s.light ? #b3372f : #ff8a80;
+
+    out property <length> radius: Prefs.s.radius * 1px;
+    out property <length> pad: Prefs.s.compact ? 8px : 13px;
+    /// 1 gives the normal text size.
+    out property <float> scale: [0.9, 1.0, 1.15][Prefs.s.text-size];
+    out property <duration> quick: [0ms, 90ms, 160ms][Prefs.s.motion];
+    out property <duration> slow: [0ms, 170ms, 320ms][Prefs.s.motion];
+}

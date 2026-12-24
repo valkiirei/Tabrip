@@ -1,251 +1,485 @@
+import { Prefs, Settings, Theme } from "theme.slint";
+import { Check, Group, Icon, IconButton, Label, Page, Press, Row, Segments, Slider, SwapIcon } from "widgets.slint";
+
+export { Prefs, Settings }
 export struct TabInfo { title: string, url: string, site: string, is-video: bool }
-export enum JobState { waiting, active, done, failed }
+export enum JobState { waiting, active, paused, done, failed }
 export struct Job { title: string, detail: string, progress: float, state: JobState }
 
-global Theme {
-    out property <color> bg: #16171b;
-    out property <color> raised: #202228;
-    out property <color> hover: #2a2d35;
-    out property <color> text: #eeeef0;
-    out property <color> muted: #9a9da8;
-    out property <color> accent: #ff7d5c;
-    out property <color> on-accent: #23100a;
-}
-
-component Action inherits Rectangle {
-    in property <string> text;
-    in property <bool> primary;
-    in property <bool> enabled: true;
-    callback clicked;
-    height: primary ? 44px : 28px;
-    min-width: label.preferred-width + (primary ? 32px : 20px);
-    border-radius: primary ? 10px : 7px;
-    background: primary ? (touch.has-hover ? Theme.accent.brighter(12%) : Theme.accent)
-        : (touch.has-hover ? Theme.hover : transparent);
-    border-width: focus.has-focus ? 2px : 0px;
-    border-color: Theme.text;
-    opacity: enabled ? 1 : 0.4;
-    animate background { duration: 120ms; }
-    accessible-role: button;
-    accessible-label: text;
-    accessible-enabled: enabled;
-    accessible-action-default => { root.clicked(); }
-    label := Text {
-        text: root.text;
-        color: primary ? Theme.on-accent : Theme.text;
-        font-size: primary ? 15px : 12px;
-        font-weight: primary ? 600 : 500;
-    }
-    focus := FocusScope {
-        enabled: root.enabled;
-        key-pressed(e) => {
-            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
-            reject
-        }
-    }
-    touch := TouchArea {
-        enabled: root.enabled;
-        mouse-cursor: pointer;
-        clicked => { root.clicked(); }
-    }
-}
-
-component Presets inherits Rectangle {
-    in-out property <int> current;
-    height: 34px;
-    border-radius: 9px;
-    background: Theme.bg;
-    property <length> cell: (self.width - 6px) / 3;
-    Rectangle {
-        x: 3px + root.current * root.cell;
-        y: 3px;
-        width: root.cell;
-        height: 28px;
-        border-radius: 7px;
-        background: Theme.hover;
-        animate x { duration: 160ms; easing: ease-out; }
-    }
-    for name[i] in ["Best", "1080p", "Audio"]: Rectangle {
-        x: 3px + i * root.cell;
-        width: root.cell;
-        border-radius: 7px;
-        border-width: focus.has-focus ? 2px : 0px;
-        border-color: Theme.text;
-        accessible-role: radio-button;
-        accessible-label: name;
-        accessible-checkable: true;
-        accessible-checked: i == root.current;
-        accessible-action-default => { root.current = i; }
-        Text {
-            text: name;
-            font-size: 13px;
-            color: i == root.current ? Theme.text : Theme.muted;
-        }
-        focus := FocusScope {
-            key-pressed(e) => {
-                if (e.text == Key.Return || e.text == Key.Space) { root.current = i; return accept; }
-                reject
+component RailTab inherits Press {
+    in property <image> icon;
+    in property <image> icon-on;
+    in property <int> badge;
+    accessible-role: tab;
+    checkable: true;
+    height: Prefs.s.labels ? 56px : 44px;
+    border-radius: Theme.radius;
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        HorizontalLayout {
+            alignment: center;
+            SwapIcon {
+                off-icon: root.icon;
+                on-icon: root.icon-on;
+                on: root.checked;
+                size: 20px;
+                tint: root.checked || root.hover ? Theme.text : Theme.muted;
             }
         }
-        TouchArea { mouse-cursor: pointer; clicked => { root.current = i; } }
+        if Prefs.s.labels: Label {
+            text: root.label;
+            size: 10px;
+            horizontal-alignment: center;
+            color: root.checked ? Theme.text : Theme.muted;
+        }
+    }
+    Rectangle {
+        x: parent.width / 2 + 5px;
+        y: 5px;
+        width: root.badge > 0 ? 15px : 0px;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: Theme.accent;
+        clip: true;
+        animate width { duration: Theme.slow; easing: ease-out-back; }
+        Text { text: root.badge; font-size: 10px; font-weight: 600; color: Theme.on-accent; }
+    }
+}
+
+component DownloadButton inherits Press {
+    /// True for a short time after a click, so that the user sees that it worked.
+    property <bool> sent;
+    height: 42px;
+    border-radius: Theme.radius;
+    background: self.hover && self.enabled ? Theme.accent.with-alpha(0.88) : Theme.accent;
+    opacity: self.enabled ? 1 : 0.35;
+    callback go;
+    clicked => { root.go(); root.sent = true; }
+    Timer { interval: 1.4s; running: root.sent; triggered => { root.sent = false; } }
+    HorizontalLayout {
+        alignment: center;
+        spacing: 9px;
+        VerticalLayout {
+            alignment: center;
+            SwapIcon {
+                off-icon: @image-url("icons/download.svg");
+                on-icon: @image-url("icons/check.svg");
+                on: root.sent;
+                tint: Theme.on-accent;
+            }
+        }
+        Label { text: root.sent ? "Added to queue" : root.label; font-weight: 600; color: Theme.on-accent; }
     }
 }
 
 component JobRow inherits Rectangle {
     in property <Job> job;
-    callback act;
-    height: 62px;
+    in property <bool> first;
+    callback toggle;
+    callback remove;
+    property <bool> ended: job.state == JobState.done || job.state == JobState.failed;
     accessible-role: list-item;
     accessible-label: job.title + ", " + job.detail;
-    VerticalLayout {
-        padding-top: 10px;
-        spacing: 9px;
-        HorizontalLayout {
-            spacing: 12px;
-            VerticalLayout {
-                horizontal-stretch: 1;
-                spacing: 3px;
-                Text { text: job.title; font-size: 13px; color: Theme.text; overflow: elide; }
-                Text {
-                    text: job.detail;
-                    font-size: 12px;
-                    color: job.state == JobState.failed ? Theme.accent : Theme.muted;
-                    overflow: elide;
-                }
-            }
-            VerticalLayout {
-                alignment: center;
-                Action {
-                    text: job.state == JobState.failed ? "Retry" : job.state == JobState.done ? "Clear" : "Cancel";
-                    clicked => { root.act(); }
-                }
-            }
+    row := Row {
+        first: root.first;
+        icon: job.state == JobState.done ? @image-url("icons/circle-check.svg")
+            : job.state == JobState.failed ? @image-url("icons/circle-alert.svg")
+            : job.state == JobState.waiting ? @image-url("icons/clock.svg")
+            : @image-url("icons/download.svg");
+        title: job.title;
+        detail: job.detail;
+        if job.state == JobState.failed: IconButton {
+            label: "Retry";
+            icon: @image-url("icons/rotate-ccw.svg");
+            clicked => { root.toggle(); }
         }
-        Rectangle {
-            height: 2px;
-            background: Theme.raised;
-            Rectangle {
-                x: 0;
-                width: parent.width * job.progress;
-                background: job.state == JobState.active ? Theme.accent : Theme.muted.with-alpha(0.5);
-            }
+        if !root.ended: IconButton {
+            label: job.state == JobState.paused ? "Resume" : "Pause";
+            icon: @image-url("icons/pause.svg");
+            alt: @image-url("icons/play.svg");
+            on: job.state == JobState.paused;
+            clicked => { root.toggle(); }
         }
+        IconButton {
+            label: root.ended ? "Remove from list" : "Cancel";
+            icon: @image-url("icons/x.svg");
+            clicked => { root.remove(); }
+        }
+    }
+    Rectangle {
+        x: 0;
+        y: parent.height - 2px;
+        height: 2px;
+        width: parent.width * job.progress;
+        background: Theme.accent;
+        opacity: job.state == JobState.active ? 1 : job.state == JobState.paused ? 0.35 : 0;
+        animate width { duration: Theme.slow; }
+        animate opacity { duration: Theme.slow; }
     }
 }
 
 export component App inherits Window {
     title: "tabrip";
-    preferred-width: 400px;
-    preferred-height: 640px;
-    min-width: 340px;
-    min-height: 460px;
+    icon: @image-url("icons/circle-arrow-down-on.svg");
+    no-frame: true;
+    resize-border-width: 5px;
+    always-on-top: Prefs.s.on-top;
+    preferred-width: 780px;
+    preferred-height: 560px;
+    min-width: 620px;
+    min-height: 420px;
     background: Theme.bg;
-    default-font-size: 13px;
+    default-font-family: "Inter";
 
     in property <TabInfo> tab;
     in property <[Job]> jobs;
-    in property <string> note;
-    in-out property <int> preset;
+    in property <int> running;
+    in-out property <int> page;
     in-out property <string> link <=> input.text;
     callback download-tab;
-    callback download-link(string);
-    callback act(int);
+    callback download-link(string) -> bool;
+    callback toggle(int);
+    callback remove(int);
+    callback clear-finished;
+    callback reset;
+    callback drag;
+    callback minimize;
+    callback quit;
 
     property <bool> has-tab: tab.url != "";
+    property <length> rail: Prefs.s.labels ? 84px : 64px;
+    animate rail { duration: Theme.slow; easing: ease-out-quart; }
 
     VerticalLayout {
-        padding: 20px;
-        spacing: 16px;
-
         Rectangle {
-            background: Theme.raised;
-            border-radius: 16px;
-            vertical-stretch: 0;
-            VerticalLayout {
-                padding: 18px;
-                spacing: 14px;
-                VerticalLayout {
-                    spacing: 6px;
-                    Text {
-                        text: has-tab ? "Open now on " + tab.site : "No browser page found";
-                        color: Theme.muted;
-                        font-size: 12px;
-                        overflow: elide;
-                    }
-                    Text {
-                        text: has-tab ? tab.title : "Open a video in your browser and it appears here.";
-                        color: Theme.text;
-                        font-size: 20px;
-                        font-weight: 600;
-                        wrap: word-wrap;
-                        overflow: elide;
-                        height: 54px;
-                        vertical-alignment: top;
-                    }
-                }
-                Presets { current <=> root.preset; }
-                Action {
-                    primary: true;
-                    enabled: has-tab;
-                    text: !has-tab || tab.is-video ? "Download" : "Try this page";
-                    clicked => { root.download-tab(); }
+            height: 38px;
+            background: Theme.bar;
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.drag(); }
                 }
             }
-        }
-
-        Rectangle {
-            height: 40px;
-            border-radius: 10px;
-            border-width: 1px;
-            border-color: input.has-focus ? Theme.muted : Theme.hover;
             HorizontalLayout {
-                padding-left: 14px;
+                padding: 3px;
                 padding-right: 6px;
-                spacing: 8px;
+                alignment: end;
+                spacing: 4px;
+                IconButton {
+                    label: "Keep on top";
+                    icon: @image-url("icons/pin.svg");
+                    alt: @image-url("icons/pin-on.svg");
+                    on: Prefs.s.on-top;
+                    clicked => { Prefs.s.on-top = !Prefs.s.on-top; Prefs.save(); }
+                }
+                IconButton { label: "Minimize"; icon: @image-url("icons/minus.svg"); clicked => { root.minimize(); } }
+                IconButton { label: "Close"; icon: @image-url("icons/x.svg"); clicked => { root.quit(); } }
+            }
+        }
+
+        HorizontalLayout {
+            Rectangle {
+                width: root.rail;
+                property <length> step: (Prefs.s.labels ? 56px : 44px) + 6px;
+                Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
+                // The marker slides between tabs.
                 Rectangle {
-                    horizontal-stretch: 1;
-                    clip: true;
-                    if input.text == "" : Text {
-                        x: 0;
-                        text: "Or paste a link";
-                        color: Theme.muted;
-                    }
-                    input := TextInput {
-                        width: 100%;
-                        height: 100%;
-                        vertical-alignment: center;
-                        single-line: true;
-                        color: Theme.text;
-                        selection-background-color: Theme.accent;
-                        selection-foreground-color: Theme.on-accent;
-                        accessible-role: text-input;
-                        accessible-label: "Video link";
-                        accepted => { root.download-link(self.text); }
-                    }
+                    x: 10px;
+                    y: 16px + root.page * parent.step + (root.page > 1 ? 17px : 0px);
+                    width: parent.width - 21px;
+                    height: parent.step - 6px;
+                    border-radius: Theme.radius;
+                    background: Theme.field;
+                    animate y { duration: Theme.slow; easing: ease-out-quart; }
                 }
                 VerticalLayout {
-                    alignment: center;
-                    Action {
-                        text: "Add";
-                        enabled: input.text != "";
-                        clicked => { root.download-link(input.text); }
+                    padding: 10px;
+                    padding-top: 16px;
+                    padding-right: 11px;
+                    spacing: 6px;
+                    alignment: start;
+                    RailTab {
+                        label: "Download";
+                        icon: @image-url("icons/circle-arrow-down.svg");
+                        icon-on: @image-url("icons/circle-arrow-down-on.svg");
+                        checked: root.page == 0;
+                        clicked => { root.page = 0; }
+                    }
+                    RailTab {
+                        label: "Queue";
+                        icon: @image-url("icons/layers.svg");
+                        icon-on: @image-url("icons/layers-on.svg");
+                        badge: root.running;
+                        checked: root.page == 1;
+                        clicked => { root.page = 1; }
+                    }
+                    Rectangle {
+                        height: 11px;
+                        Rectangle { width: 28px; height: 1px; background: Theme.line; }
+                    }
+                    RailTab {
+                        label: "Customize";
+                        icon: @image-url("icons/palette.svg");
+                        icon-on: @image-url("icons/palette-on.svg");
+                        checked: root.page == 2;
+                        clicked => { root.page = 2; }
+                    }
+                    RailTab {
+                        label: "Settings";
+                        icon: @image-url("icons/settings.svg");
+                        icon-on: @image-url("icons/settings-on.svg");
+                        checked: root.page == 3;
+                        clicked => { root.page = 3; }
+                    }
+                }
+            }
+
+            Rectangle {
+                horizontal-stretch: 1;
+                clip: true;
+
+                Page {
+                    title: "Download";
+                    open: root.page == 0;
+                    Group {
+                        title: "Open tab";
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                spacing: 5px;
+                                Label {
+                                    text: !Prefs.s.watch ? "Tab detection is off" : has-tab ? tab.site : "No browser page found";
+                                    size: 12px;
+                                    color: Theme.muted;
+                                }
+                                Label {
+                                    text: !Prefs.s.watch ? "Turn it on in Settings, or paste a link below."
+                                        : has-tab ? tab.title : "Open a video in your browser and it appears here.";
+                                    size: 18px;
+                                    font-weight: 600;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Segments {
+                                        name: "Format";
+                                        options: ["Best", "1080p", "Audio"];
+                                        current: Prefs.s.preset;
+                                        picked(i) => { Prefs.s.preset = i; Prefs.save(); }
+                                    }
+                                }
+                                DownloadButton {
+                                    horizontal-stretch: 1;
+                                    label: !has-tab || tab.is-video ? "Download" : "Try this page";
+                                    enabled: has-tab;
+                                    go => { root.download-tab(); }
+                                }
+                            }
+                        }
+                    }
+                    Group {
+                        title: "Link";
+                        HorizontalLayout {
+                            padding: 10px;
+                            padding-left: 18px;
+                            spacing: 14px;
+                            VerticalLayout { alignment: center; Icon { source: @image-url("icons/link.svg"); } }
+                            Rectangle {
+                                horizontal-stretch: 1;
+                                height: 34px;
+                                clip: true;
+                                if input.text == "": Label { x: 0; text: "Paste a video link"; color: Theme.muted; }
+                                input := TextInput {
+                                    property <bool> bad;
+                                    width: 100%;
+                                    height: 100%;
+                                    font-size: 14px * Theme.scale;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    color: self.bad ? Theme.error : Theme.text;
+                                    selection-background-color: Theme.accent;
+                                    selection-foreground-color: Theme.on-accent;
+                                    accessible-role: text-input;
+                                    accessible-label: "Video link";
+                                    edited => { self.bad = false; }
+                                    accepted => { self.bad = !root.download-link(self.text); }
+                                }
+                            }
+                            if input.bad: Label { text: "Not a web link"; size: 12px; color: Theme.error; }
+                            IconButton {
+                                label: "Download link";
+                                enabled: input.text != "";
+                                opacity: self.enabled ? 1 : 0.4;
+                                icon: @image-url("icons/download.svg");
+                                clicked => { input.bad = !root.download-link(input.text); }
+                            }
+                        }
+                    }
+                    Label { text: "Design preview. Tab detection is real, but downloads are simulated."; size: 12px; color: Theme.muted; }
+                }
+
+                Page {
+                    title: "Queue";
+                    open: root.page == 1;
+                    if root.jobs.length == 0: Label { text: "Nothing here yet. Downloads that you start appear in this list."; color: Theme.muted; }
+                    if root.jobs.length > 0: Group {
+                        for job[i] in root.jobs: JobRow {
+                            job: job;
+                            first: i == 0;
+                            toggle => { root.toggle(i); }
+                            remove => { root.remove(i); }
+                        }
+                    }
+                    if root.jobs.length > 0: Group {
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/eraser.svg");
+                            title: "Clear finished downloads";
+                            detail: "Your files stay on the disk";
+                            IconButton { label: "Clear finished"; icon: @image-url("icons/trash-2.svg"); clicked => { root.clear-finished(); } }
+                        }
+                    }
+                }
+
+                Page {
+                    title: "Customize";
+                    open: root.page == 2;
+                    Group {
+                        title: "Colors";
+                        Row {
+                            first: true;
+                            icon: Prefs.s.light ? @image-url("icons/sun.svg") : @image-url("icons/moon.svg");
+                            title: "Mode";
+                            Segments {
+                                name: "Mode";
+                                options: ["Dark", "Light"];
+                                current: Prefs.s.light ? 1 : 0;
+                                picked(i) => { Prefs.s.light = i == 1; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/droplet.svg");
+                            title: "Accent";
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for color[i] in Theme.accents: Press {
+                                    width: 26px;
+                                    height: 26px;
+                                    border-radius: 13px;
+                                    background: color;
+                                    accessible-role: radio-button;
+                                    checkable: true;
+                                    label: "Accent, " + ["neutral", "blue", "green", "violet", "rose", "amber"][i];
+                                    checked: Prefs.s.accent == i;
+                                    clicked => { Prefs.s.accent = i; Prefs.save(); }
+                                    Icon {
+                                        source: @image-url("icons/check.svg");
+                                        colorize: i == 0 && Prefs.s.light ? #ffffff : #0b0c0e;
+                                        size: parent.checked ? 15px : 3px;
+                                        opacity: parent.checked ? 1 : 0;
+                                        animate size { duration: Theme.slow; easing: ease-out-back; }
+                                        animate opacity { duration: Theme.quick; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Group {
+                        title: "Shape and motion";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/square-round-corner.svg");
+                            title: "Corner radius";
+                            Slider {
+                                name: "Corner radius";
+                                maximum: 20;
+                                value: Prefs.s.radius;
+                                moved(v) => { Prefs.s.radius = v; }
+                                released => { Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/zap.svg");
+                            title: "Animation";
+                            Segments {
+                                name: "Animation";
+                                options: ["Off", "Fast", "Smooth"];
+                                current: Prefs.s.motion;
+                                picked(i) => { Prefs.s.motion = i; Prefs.save(); }
+                            }
+                        }
+                    }
+                    Group {
+                        title: "Layout";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/type.svg");
+                            title: "Text size";
+                            Segments {
+                                name: "Text size";
+                                options: ["Small", "Normal", "Large"];
+                                current: Prefs.s.text-size;
+                                picked(i) => { Prefs.s.text-size = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/rows-3.svg");
+                            title: "Compact rows";
+                            Check { label: "Compact rows"; checked: Prefs.s.compact; clicked => { Prefs.s.compact = !Prefs.s.compact; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/panel-left.svg");
+                            title: "Tab names in the sidebar";
+                            Check { label: "Tab names in the sidebar"; checked: Prefs.s.labels; clicked => { Prefs.s.labels = !Prefs.s.labels; Prefs.save(); } }
+                        }
+                    }
+                }
+
+                Page {
+                    title: "Settings";
+                    open: root.page == 3;
+                    Group {
+                        title: "Downloads";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/globe.svg");
+                            title: "Find the open browser tab";
+                            detail: "Reads only the address bar. Nothing is stored or sent";
+                            Check { label: "Find the open browser tab"; checked: Prefs.s.watch; clicked => { Prefs.s.watch = !Prefs.s.watch; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/square-stack.svg");
+                            title: "Downloads at the same time";
+                            Segments {
+                                name: "Downloads at the same time";
+                                width: 186px;
+                                options: ["1", "2", "3", "4", "5"];
+                                current: Prefs.s.parallel - 1;
+                                picked(i) => { Prefs.s.parallel = i + 1; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/eraser.svg");
+                            title: "Clear finished downloads automatically";
+                            Check { label: "Clear finished downloads automatically"; checked: Prefs.s.auto-clear; clicked => { Prefs.s.auto-clear = !Prefs.s.auto-clear; Prefs.save(); } }
+                        }
+                    }
+                    Group {
+                        title: "App";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/rotate-ccw.svg");
+                            title: "Reset all settings";
+                            detail: "Also resets the look of the app";
+                            IconButton { label: "Reset all settings"; icon: @image-url("icons/rotate-ccw.svg"); clicked => { root.reset(); } }
+                        }
                     }
                 }
             }
         }
-
-        Flickable {
-            vertical-stretch: 1;
-            content-height: list.preferred-height;
-            list := VerticalLayout {
-                alignment: start;
-                for job[i] in root.jobs: JobRow {
-                    job: job;
-                    act => { root.act(i); }
-                }
-            }
-        }
-
-        Text { text: root.note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
     }
 }

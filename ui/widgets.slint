@@ -1,0 +1,265 @@
+import { Prefs, Theme } from "theme.slint";
+
+export component Label inherits Text {
+    in property <length> size: 14px;
+    font-size: size * Theme.scale;
+    color: Theme.text;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Icon inherits Image {
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    colorize: Theme.muted;
+    animate colorize { duration: Theme.quick; }
+}
+
+/// Shows one icon, and changes to the other with a small pop when `on` changes.
+export component SwapIcon inherits Rectangle {
+    in property <image> off-icon;
+    in property <image> on-icon;
+    in property <bool> on;
+    in property <color> tint: Theme.muted;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+    property <float> t: on ? 1 : 0;
+    animate t { duration: Theme.slow; easing: ease-out-back; }
+    Icon {
+        source: off-icon;
+        colorize: tint;
+        size: root.size * (1 - 0.5 * clamp(t, 0, 1));
+        opacity: 1 - clamp(t, 0, 1);
+    }
+    Icon {
+        source: on-icon;
+        colorize: tint;
+        size: root.size * (0.5 + 0.5 * max(t, 0));
+        opacity: clamp(t, 0, 1);
+    }
+}
+
+/// Mouse, keyboard and screen reader input for everything that can be clicked.
+export component Press inherits Rectangle {
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checkable;
+    in property <bool> checked;
+    out property <bool> hover: touch.has-hover;
+    out property <bool> down: touch.pressed;
+    callback clicked;
+    border-width: focus.has-focus && focus.by-key ? 2px : 0px;
+    border-color: Theme.muted;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: checked;
+    accessible-action-default => { root.clicked(); }
+    animate background { duration: Theme.quick; }
+    focus := FocusScope {
+        property <bool> by-key;
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => { self.by-key = reason == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+export component IconButton inherits Press {
+    in property <image> icon;
+    in property <image> alt: icon;
+    in property <bool> on;
+    width: 32px;
+    height: 32px;
+    border-radius: min(Theme.radius, 16px);
+    background: self.hover ? Theme.field : Theme.field.with-alpha(0);
+    SwapIcon {
+        off-icon: icon;
+        on-icon: alt;
+        on: root.on;
+        tint: root.hover ? Theme.text : Theme.muted;
+        size: root.down ? 15px : 17px;
+        animate size { duration: Theme.quick; }
+    }
+}
+
+export component Segments inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <string> name;
+    callback picked(int);
+    width: 58px * Theme.scale * options.length + 6px;
+    height: 34px;
+    border-radius: Theme.radius;
+    background: Theme.field;
+    property <length> cell: (self.width - 6px) / options.length;
+    Rectangle {
+        x: 3px + root.current * root.cell;
+        width: root.cell;
+        height: 28px;
+        border-radius: max(Theme.radius - 3px, 0px);
+        background: Prefs.s.light ? #ffffff : #30343c;
+        animate x { duration: Theme.slow; easing: ease-out-quart; }
+    }
+    for option[i] in root.options: Press {
+        x: 3px + i * root.cell;
+        width: root.cell;
+        height: 28px;
+        border-radius: max(Theme.radius - 3px, 0px);
+        label: root.name + ", " + option;
+        accessible-role: radio-button;
+        checkable: true;
+        checked: i == root.current;
+        clicked => { root.picked(i); }
+        Label {
+            text: option;
+            size: 13px;
+            color: i == root.current || parent.hover ? Theme.text : Theme.muted;
+            animate color { duration: Theme.quick; }
+        }
+    }
+}
+
+export component Check inherits Press {
+    accessible-role: checkbox;
+    checkable: true;
+    width: 24px;
+    height: 24px;
+    border-radius: min(Theme.radius * 0.6, 12px);
+    background: self.checked ? Theme.accent : Theme.accent.with-alpha(0);
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: root.checked ? 0px : 2px;
+        border-color: root.hover ? Theme.text : Theme.muted;
+    }
+    Icon {
+        source: @image-url("icons/check.svg");
+        colorize: Theme.on-accent;
+        size: root.checked ? 16px : 4px;
+        opacity: root.checked ? 1 : 0;
+        animate size { duration: Theme.slow; easing: ease-out-back; }
+        animate opacity { duration: Theme.quick; }
+    }
+}
+
+export component Slider inherits Rectangle {
+    in property <float> value;
+    in property <float> maximum;
+    in property <string> name;
+    callback moved(float);
+    callback released;
+    width: 180px;
+    height: 28px;
+    accessible-role: slider;
+    accessible-label: name;
+    accessible-value: round(value);
+    accessible-value-minimum: 0;
+    accessible-value-maximum: maximum;
+    accessible-value-step: 1;
+    function step(by: float) { root.moved(clamp(root.value + by, 0, root.maximum)); root.released(); }
+    accessible-action-increment => { step(1); }
+    accessible-action-decrement => { step(-1); }
+    property <length> travel: self.width - 16px;
+    Rectangle { height: 4px; border-radius: 2px; background: Theme.field; }
+    Rectangle { x: 0; width: 8px + knob.x; height: 4px; border-radius: 2px; background: Theme.accent; }
+    knob := Rectangle {
+        x: root.travel * root.value / root.maximum;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: Theme.accent;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: Theme.muted;
+    }
+    focus := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow) { step(1); return accept; }
+            if (e.text == Key.LeftArrow) { step(-1); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        function follow() { root.moved(round(clamp((self.mouse-x - 8px) / root.travel, 0, 1) * root.maximum)); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.follow(); }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.released(); }
+        }
+        moved => { self.follow(); }
+    }
+}
+
+/// A group of rows with one rounded outline.
+export component Group inherits VerticalLayout {
+    in property <string> title;
+    spacing: 9px;
+    alignment: start;
+    if title != "": Label { text: title; font-weight: 600; }
+    Rectangle {
+        border-radius: Theme.radius;
+        background: Theme.row;
+        clip: true;
+        animate background { duration: Theme.slow; }
+        VerticalLayout { @children }
+    }
+}
+
+export component Row inherits Rectangle {
+    in property <image> icon;
+    in property <string> title;
+    in property <string> detail;
+    in property <bool> first;
+    if !first: Rectangle { y: 0; height: 1px; background: Theme.bg; }
+    HorizontalLayout {
+        padding: Theme.pad;
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 14px;
+        VerticalLayout { alignment: center; Icon { source: root.icon; } }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Label { text: root.title; }
+            if root.detail != "": Label { text: root.detail; size: 12px; color: Theme.muted; }
+        }
+        VerticalLayout { alignment: center; HorizontalLayout { alignment: end; @children } }
+    }
+}
+
+/// One tab's content. It fades and slides when the tab opens.
+export component Page inherits Rectangle {
+    in property <bool> open;
+    in property <string> title;
+    property <float> t: open ? 1 : 0;
+    animate t { duration: Theme.slow; easing: ease-out-quart; }
+    width: 100%;
+    height: 100%;
+    visible: open;
+    opacity: t;
+    flick := Flickable {
+        y: (1 - t) * 14px;
+        content-height: max(body.preferred-height, self.height);
+        body := VerticalLayout {
+            width: flick.width;
+            padding: 30px;
+            padding-top: 26px;
+            spacing: 18px;
+            alignment: start;
+            Label { text: root.title; size: 26px; font-weight: 600; }
+            @children
+        }
+    }
+}

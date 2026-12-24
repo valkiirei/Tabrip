@@ -103,6 +103,8 @@ pub use win::Watcher;
 #[cfg(windows)]
 mod win {
     use super::Tab;
+    use std::collections::HashMap;
+    use std::time::{Duration, Instant};
     use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM};
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::System::Com::{
@@ -116,15 +118,23 @@ mod win {
     use windows::Win32::UI::WindowsAndMessaging::*;
     use windows::core::{BOOL, PWSTR};
 
-    const BROWSERS: [&str; 8] = [
+    const BROWSERS: [&str; 14] = [
         "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "vivaldi.exe", "opera.exe",
-        "zen.exe", "chromium.exe",
+        "zen.exe", "chromium.exe", "arc.exe", "librewolf.exe", "waterfox.exe", "floorp.exe",
+        "thorium.exe", "helium.exe",
     ];
+
+    struct Seen {
+        title: String,
+        tab: Option<Tab>,
+        when: Instant,
+    }
 
     pub struct Watcher {
         uia: IUIAutomation,
         walker: IUIAutomationTreeWalker,
-        last: Option<(isize, String, Tab)>,
+        /// What each browser window showed when it was last read.
+        seen: HashMap<isize, Seen>,
     }
 
     impl Watcher {
@@ -135,12 +145,13 @@ mod win {
                 let uia: IUIAutomation =
                     CoCreateInstance(&CUIAutomation, None, CLSCTX_INPROC_SERVER).ok()?;
                 let walker = uia.ControlViewWalker().ok()?;
-                Some(Watcher { uia, walker, last: None })
+                Some(Watcher { uia, walker, seen: HashMap::new() })
             }
         }
 
         /// Returns the page in the browser window that was used last.
         pub fn poll(&mut self) -> Option<Tab> {
+            let mut old = std::mem::take(&mut self.seen);
             for hwnd in windows_front_to_back() {
                 let title = window_title(hwnd);
                 if title.is_empty() || !is_browser(hwnd) {
@@ -148,23 +159,28 @@ mod win {
                 }
                 let id = hwnd.0 as isize;
                 // The address bar is slow to read, so read it only when the title changes.
-                if let Some((h, t, tab)) = &self.last {
-                    if *h == id && *t == title {
-                        return Some(tab.clone());
-                    }
-                }
-                if let Some(tab) = self.address(hwnd, &title) {
-                    self.last = Some((id, title, tab.clone()));
-                    return Some(tab);
+                // If there was no address, try again after some seconds.
+                let fresh = |s: &Seen| {
+                    s.title == title && (s.tab.is_some() || s.when.elapsed() < Duration::from_secs(4))
+                };
+                let seen = match old.remove(&id) {
+                    Some(s) if fresh(&s) => s,
+                    _ => Seen { tab: self.address(hwnd, &title), title, when: Instant::now() },
+                };
+                let tab = seen.tab.clone();
+                self.seen.insert(id, seen);
+                if tab.is_some() {
+                    return tab;
                 }
             }
-            self.last = None;
             None
         }
 
         fn address(&self, hwnd: HWND, title: &str) -> Option<Tab> {
             unsafe {
-                let mut stack = vec![self.uia.ElementFromHandle(hwnd).ok()?];
+                let window = self.uia.ElementFromHandle(hwnd).ok()?;
+                // Start below the window. Its siblings are the windows of other programs.
+                let mut stack = vec![self.walker.GetFirstChildElement(&window).ok()?];
                 // ponytail: 800 elements is a safety limit. Raise it if a window with many buttons fails.
                 for _ in 0..800 {
                     let el = stack.pop()?;
@@ -176,7 +192,8 @@ mod win {
                         }
                         continue;
                     }
-                    if kind == UIA_EditControlTypeId {
+                    // Firefox reports its address bar as a combo box.
+                    if kind == UIA_EditControlTypeId || kind == UIA_ComboBoxControlTypeId {
                         let value = el
                             .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                             .and_then(|p| p.CurrentValue());

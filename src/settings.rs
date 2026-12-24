@@ -16,17 +16,33 @@ pub fn defaults() -> Settings {
         on_top: false,
         parallel: 3,
         auto_clear: false,
+        folder: default_folder().to_string_lossy().as_ref().into(),
+        channel_folders: false,
+        audio: 0,
+        subtitles: false,
+        details: true,
+        skip_sponsors: false,
+        notify: true,
     }
 }
 
-fn path() -> Option<PathBuf> {
+// ponytail: assumes the standard Downloads folder. The user can choose another one in Settings.
+fn default_folder() -> PathBuf {
+    std::env::home_dir().unwrap_or_default().join("Downloads")
+}
+
+/// The folder for the settings and the queue.
+pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
-    let base = base.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")))?;
-    Some(base.join("tabrip").join("settings.json"))
+    base.unwrap_or_else(|| std::env::home_dir().unwrap_or_default().join(".config")).join("tabrip")
+}
+
+fn path() -> PathBuf {
+    data_dir().join("settings.json")
 }
 
 pub fn load() -> Settings {
-    path().and_then(|p| fs::read_to_string(p).ok()).map_or_else(defaults, |text| parse(&text))
+    fs::read_to_string(path()).map_or_else(|_| defaults(), |text| parse(&text))
 }
 
 /// Uses the default for each value that is missing, so an old file works with a new version.
@@ -42,13 +58,16 @@ fn parse(text: &str) -> Settings {
     s.motion = s.motion.clamp(0, 2);
     s.text_size = s.text_size.clamp(0, 2);
     s.parallel = s.parallel.clamp(1, 5);
+    s.audio = s.audio.clamp(0, 2);
+    if s.folder.is_empty() {
+        s.folder = defaults().folder;
+    }
     s
 }
 
 pub fn save(settings: &Settings) -> std::io::Result<()> {
-    let Some(path) = path() else { return Ok(()) };
-    fs::create_dir_all(path.parent().unwrap())?;
-    fs::write(path, serde_json::to_string_pretty(settings)?)
+    fs::create_dir_all(data_dir())?;
+    fs::write(path(), serde_json::to_string_pretty(settings)?)
 }
 
 #[cfg(test)]

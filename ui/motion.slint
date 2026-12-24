@@ -1,0 +1,133 @@
+// Icons that play a short animation when the user clicks them.
+import { Prefs, Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+
+export enum Motion { arrow, layers, brush, gear, drop, lid, undo, refresh }
+
+export component MotionIcon inherits Rectangle {
+    in property <Motion> kind;
+    in property <bool> on;
+    in property <color> tint: Theme.muted;
+    in property <length> size: 18px;
+    width: size;
+    height: size;
+
+    // `out` goes to 1 and back. `turns` counts the clicks, and its animation is one full cycle.
+    property <bool> pulled;
+    property <float> out: pulled ? 1 : 0;
+    property <float> turns;
+    animate out { duration: Prefs.s.motion == 1 ? 140ms : 260ms; easing: ease-out-quart; }
+    animate turns { duration: Prefs.s.motion == 1 ? 300ms : 560ms; easing: ease-in-out; }
+    property <float> phase: turns - floor(turns);
+    property <length> u: size / 24;
+
+    public function play() {
+        if (Prefs.s.motion != 0) {
+            root.pulled = true;
+            root.turns += 1;
+        }
+    }
+    Timer { interval: Prefs.s.motion == 1 ? 170ms : 330ms; running: root.pulled; triggered => { root.pulled = false; } }
+
+    // The arrow falls out of the ring and comes back from the top.
+    if kind == Motion.arrow: Rectangle {
+        Icon { size: root.size; colorize: tint; source: on ? @image-url("icons/part-ring-on.svg") : @image-url("icons/part-ring.svg"); }
+        Rectangle {
+            width: 16 * u;
+            height: 16 * u;
+            clip: true;
+            Icon {
+                size: root.size;
+                y: -4 * u + (phase < 0.5 ? phase * 32 * u : (phase - 1) * 32 * u);
+                colorize: tint;
+                source: @image-url("icons/part-arrow.svg");
+            }
+        }
+    }
+    // The sheets spread out and close again.
+    if kind == Motion.layers: Rectangle {
+        Icon { size: root.size; y: out * 4 * u; colorize: tint; source: @image-url("icons/part-layer-low.svg"); }
+        Icon { size: root.size; y: 0; colorize: tint; source: @image-url("icons/part-layer-mid.svg"); }
+        Icon { size: root.size; y: out * -4 * u; colorize: tint; source: on ? @image-url("icons/part-layer-top-on.svg") : @image-url("icons/part-layer-top.svg"); }
+    }
+    // A brush comes out from behind the palette.
+    if kind == Motion.brush: Rectangle {
+        Icon {
+            size: root.size * (0.4 + 0.45 * out);
+            x: root.size * (0.3 + 0.42 * out);
+            y: root.size * (0.3 - 0.72 * out);
+            opacity: min(out * 2.5, 1);
+            colorize: Theme.accent;
+            source: @image-url("icons/part-brush.svg");
+        }
+        Icon {
+            size: root.size;
+            x: out * -3 * u;
+            y: out * 3 * u;
+            colorize: tint;
+            source: on ? @image-url("icons/palette-on.svg") : @image-url("icons/palette.svg");
+        }
+    }
+    // The gear has six teeth, so a turn of 60 degrees looks the same as the start.
+    if kind == Motion.gear: Icon {
+        property <[image]> off-frames: [@image-url("icons/gear-0.svg"), @image-url("icons/gear-1.svg"), @image-url("icons/gear-2.svg"), @image-url("icons/gear-3.svg"), @image-url("icons/gear-4.svg"), @image-url("icons/gear-5.svg")];
+        property <[image]> on-frames: [@image-url("icons/gear-on-0.svg"), @image-url("icons/gear-on-1.svg"), @image-url("icons/gear-on-2.svg"), @image-url("icons/gear-on-3.svg"), @image-url("icons/gear-on-4.svg"), @image-url("icons/gear-on-5.svg")];
+        property <int> frame: mod(floor(phase * 18), 6);
+        size: root.size;
+        colorize: tint;
+        source: on ? on-frames[frame] : off-frames[frame];
+    }
+    if kind == Motion.drop: Rectangle {
+        Icon { size: root.size; colorize: tint; source: @image-url("icons/part-tray.svg"); }
+        Icon { size: root.size; y: out * 3 * u; colorize: tint; source: @image-url("icons/part-drop.svg"); }
+    }
+    // The lid lifts off the can.
+    if kind == Motion.lid: Rectangle {
+        Icon { size: root.size; colorize: tint; source: @image-url("icons/part-can.svg"); }
+        Icon { size: root.size; x: out * 2 * u; y: out * -5 * u; colorize: tint; source: @image-url("icons/part-lid.svg"); }
+    }
+    if kind == Motion.undo: Icon {
+        property <[image]> frames: [@image-url("icons/rotate-ccw-0.svg"), @image-url("icons/rotate-ccw-1.svg"), @image-url("icons/rotate-ccw-2.svg"), @image-url("icons/rotate-ccw-3.svg"), @image-url("icons/rotate-ccw-4.svg"), @image-url("icons/rotate-ccw-5.svg"), @image-url("icons/rotate-ccw-6.svg"), @image-url("icons/rotate-ccw-7.svg"), @image-url("icons/rotate-ccw-8.svg"), @image-url("icons/rotate-ccw-9.svg"), @image-url("icons/rotate-ccw-10.svg"), @image-url("icons/rotate-ccw-11.svg")];
+        size: root.size;
+        colorize: tint;
+        source: frames[floor(phase * 12)];
+    }
+    if kind == Motion.refresh: Icon {
+        property <[image]> frames: [@image-url("icons/refresh-cw-0.svg"), @image-url("icons/refresh-cw-1.svg"), @image-url("icons/refresh-cw-2.svg"), @image-url("icons/refresh-cw-3.svg"), @image-url("icons/refresh-cw-4.svg"), @image-url("icons/refresh-cw-5.svg"), @image-url("icons/refresh-cw-6.svg"), @image-url("icons/refresh-cw-7.svg"), @image-url("icons/refresh-cw-8.svg"), @image-url("icons/refresh-cw-9.svg"), @image-url("icons/refresh-cw-10.svg"), @image-url("icons/refresh-cw-11.svg")];
+        size: root.size;
+        colorize: tint;
+        source: frames[floor(phase * 12)];
+    }
+}
+
+export component MotionButton inherits Rectangle {
+    in property <Motion> kind;
+    in property <string> label;
+    in property <bool> enabled: true;
+    callback clicked;
+    width: 32px;
+    height: 32px;
+    border-radius: min(Theme.radius, 16px);
+    background: touch.has-hover ? Theme.field : Theme.field.with-alpha(0);
+    border-width: focus.has-focus && focus.by-key ? 2px : 0px;
+    border-color: Theme.muted;
+    opacity: enabled ? 1 : 0.4;
+    animate background { duration: Theme.quick; }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-action-default => { press(); }
+    function press() { icon.play(); root.clicked(); }
+    focus := FocusScope {
+        property <bool> by-key;
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-gained(reason) => { self.by-key = reason == FocusReason.tab-navigation; }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { press(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { press(); } }
+    icon := MotionIcon { kind: root.kind; size: 17px; tint: touch.has-hover ? Theme.text : Theme.muted; }
+}

@@ -2,9 +2,23 @@
 
 tabrip is a small Windows app that downloads videos with yt-dlp. It finds the video page that is open in your browser, and you download the video with one click.
 
-## Status
+## First start
 
-This version is a design preview. Tab detection is real. Downloads are simulated.
+The app needs yt-dlp, ffmpeg and Deno. If one is missing, the app downloads it from the official GitHub releases (275 MB in total) to `%LOCALAPPDATA%\tabrip\tools`. Downloads start when this is complete.
+
+## Shortcuts
+
+| Keys | Result |
+| --- | --- |
+| Ctrl+D | Download the video in the open tab |
+| Ctrl+V | Paste a link |
+| Ctrl+O | Open the save folder |
+| Ctrl+1 to Ctrl+4 | Go to a tab |
+
+## Limits
+
+- The app downloads one video at a time from a playlist link, not the full playlist.
+- When you close the app, active downloads pause. To continue, open the Queue tab and resume them.
 
 ## How tab detection works
 
@@ -13,11 +27,11 @@ This version is a design preview. Tab detection is real. Downloads are simulated
 - The app sees only the active tab of that window.
 - The app does not store or send the address.
 
-The app looks for Chrome, Edge, Firefox, Brave, Vivaldi, Opera, Zen and Chromium.
+The app looks for Firefox, Chrome, Edge, Brave, Vivaldi, Opera, Zen, Arc and similar browsers. Only Firefox was examined on a real computer.
 
 ## Settings
 
-The app saves your settings in `%APPDATA%\tabrip\settings.json`. To go back to the first settings, use **Reset all settings** in the Settings tab.
+The app saves your settings and your queue in `%APPDATA%\tabrip`. To go back to the first settings, use **Reset all settings** in the Settings tab.
 
 ## Build
 

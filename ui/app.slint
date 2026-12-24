@@ -1,27 +1,30 @@
 import { Prefs, Settings, Theme } from "theme.slint";
+import { Motion, MotionButton, MotionIcon } from "motion.slint";
 import { Check, Group, Icon, IconButton, Label, Page, Press, Row, Segments, Slider, SwapIcon } from "widgets.slint";
 
 export { Prefs, Settings }
 export struct TabInfo { title: string, url: string, site: string, is-video: bool }
+export struct Toast { id: int, title: string, text: string, file: string, error: bool }
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
 export enum JobState { waiting, active, paused, done, failed }
 export struct Job { title: string, detail: string, progress: float, state: JobState }
 
 component RailTab inherits Press {
-    in property <image> icon;
-    in property <image> icon-on;
+    in property <Motion> kind;
     in property <int> badge;
     accessible-role: tab;
     checkable: true;
     height: Prefs.s.labels ? 56px : 44px;
     border-radius: Theme.radius;
+    callback go;
+    clicked => { icon.play(); root.go(); }
     VerticalLayout {
         alignment: center;
         spacing: 4px;
         HorizontalLayout {
             alignment: center;
-            SwapIcon {
-                off-icon: root.icon;
-                on-icon: root.icon-on;
+            icon := MotionIcon {
+                kind: root.kind;
                 on: root.checked;
                 size: 20px;
                 tint: root.checked || root.hover ? Theme.text : Theme.muted;
@@ -78,6 +81,7 @@ component JobRow inherits Rectangle {
     in property <bool> first;
     callback toggle;
     callback remove;
+    callback reveal;
     property <bool> ended: job.state == JobState.done || job.state == JobState.failed;
     accessible-role: list-item;
     accessible-label: job.title + ", " + job.detail;
@@ -89,10 +93,17 @@ component JobRow inherits Rectangle {
             : @image-url("icons/download.svg");
         title: job.title;
         detail: job.detail;
-        if job.state == JobState.failed: IconButton {
+        if job.state == JobState.failed: MotionButton {
             label: "Retry";
-            icon: @image-url("icons/rotate-ccw.svg");
+            kind: Motion.undo;
             clicked => { root.toggle(); }
+        }
+        if job.state == JobState.done: IconButton {
+            label: "Show in folder";
+            icon: @image-url("icons/folder.svg");
+            alt: @image-url("icons/folder-open.svg");
+            on: self.hover;
+            clicked => { root.reveal(); }
         }
         if !root.ended: IconButton {
             label: job.state == JobState.paused ? "Resume" : "Pause";
@@ -119,22 +130,96 @@ component JobRow inherits Rectangle {
     }
 }
 
+/// Slides in, waits, and slides out. It waits longer while the mouse is on it.
+component ToastCard inherits Rectangle {
+    in property <Toast> toast;
+    callback open(string);
+    callback reveal(string);
+    callback closed;
+    property <bool> shown;
+    property <bool> leaving;
+    property <float> t: shown && !leaving ? 1 : 0;
+    animate t { duration: Theme.slow; easing: ease-out-quart; }
+    width: 340px;
+    height: card.preferred-height * min(t * 1.6, 1);
+    opacity: t;
+    // The first frame must be drawn with t = 0. If not, there is nothing to animate from.
+    Timer { interval: 16ms; running: !root.shown; triggered => { root.shown = true; } }
+    Timer { interval: toast.error ? 9s : 6s; running: root.shown && !root.leaving && !hover.has-hover; triggered => { root.leaving = true; } }
+    Timer { interval: Theme.slow + 20ms; running: root.leaving; triggered => { root.closed(); } }
+    accessible-role: text;
+    accessible-label: toast.title + ". " + toast.text;
+    card := Rectangle {
+        x: (1 - root.t) * 60px;
+        y: 0;
+        height: self.preferred-height;
+        border-radius: Theme.radius;
+        background: Theme.field;
+        border-width: 1px;
+        border-color: Theme.line;
+        hover := TouchArea { }
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 12px;
+                VerticalLayout {
+                    alignment: start;
+                    Icon {
+                        source: toast.error ? @image-url("icons/circle-alert.svg")
+                            : toast.file == "" ? @image-url("icons/bell.svg") : @image-url("icons/circle-check.svg");
+                        colorize: toast.error ? Theme.error : Theme.accent;
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 3px;
+                    Label { text: toast.title; size: 13px; font-weight: 600; }
+                    Label { text: toast.text; size: 12px; color: Theme.muted; wrap: word-wrap; }
+                }
+                VerticalLayout {
+                    alignment: start;
+                    IconButton { width: 24px; height: 24px; label: "Close"; icon: @image-url("icons/x.svg"); clicked => { root.leaving = true; } }
+                }
+            }
+            if toast.file != "": HorizontalLayout {
+                spacing: 8px;
+                padding-left: 30px;
+                for name[i] in ["Open file", "Show in folder"]: Press {
+                    label: name;
+                    height: 30px;
+                    border-radius: Theme.radius;
+                    background: self.hover ? Theme.line : Theme.row;
+                    clicked => {
+                        if (i == 0) { root.open(toast.file); } else { root.reveal(toast.file); }
+                        root.leaving = true;
+                    }
+                    Label { text: name; size: 12px; }
+                }
+            }
+        }
+    }
+}
+
 export component App inherits Window {
     title: "tabrip";
     icon: @image-url("icons/circle-arrow-down-on.svg");
     no-frame: true;
-    resize-border-width: 5px;
     always-on-top: Prefs.s.on-top;
-    preferred-width: 780px;
-    preferred-height: 560px;
-    min-width: 620px;
-    min-height: 420px;
+    // The same smallest and largest size, so the window cannot be resized.
+    width: 780px;
+    height: 560px;
     background: Theme.bg;
     default-font-family: "Inter";
 
     in property <TabInfo> tab;
     in property <[Job]> jobs;
+    in property <[Toast]> toasts;
     in property <int> running;
+    in property <bool> busy;
+    /// True when yt-dlp, ffmpeg and Deno are installed.
+    in property <bool> ready;
+    in property <string> tool-note;
     in-out property <int> page;
     in-out property <string> link <=> input.text;
     callback download-tab;
@@ -142,6 +227,16 @@ export component App inherits Window {
     callback toggle(int);
     callback remove(int);
     callback clear-finished;
+    callback toggle-all;
+    callback reveal-job(int);
+    callback open(string);
+    callback reveal(string);
+    callback close-toast(int);
+    callback open-folder;
+    callback choose-folder;
+    callback folder-chosen(string);
+    callback update-tools;
+    callback installed(bool, string, string);
     callback reset;
     callback drag;
     callback minimize;
@@ -151,6 +246,27 @@ export component App inherits Window {
     property <length> rail: Prefs.s.labels ? 84px : 64px;
     animate rail { duration: Theme.slow; easing: ease-out-quart; }
 
+    function paste-link() {
+        root.page = 0;
+        input.focus();
+        input.select-all();
+        input.paste();
+    }
+
+    forward-focus: keys;
+    keys := FocusScope {
+        focus-on-click: true;
+        key-pressed(e) => {
+            if (!e.modifiers.control) { return reject; }
+            if (e.text == "1") { root.page = 0; return accept; }
+            if (e.text == "2") { root.page = 1; return accept; }
+            if (e.text == "3") { root.page = 2; return accept; }
+            if (e.text == "4") { root.page = 3; return accept; }
+            if (e.text == "v") { paste-link(); return accept; }
+            if (e.text == "d") { root.download-tab(); return accept; }
+            if (e.text == "o") { root.open-folder(); return accept; }
+            reject
+        }
     VerticalLayout {
         Rectangle {
             height: 38px;
@@ -182,8 +298,16 @@ export component App inherits Window {
                 width: root.rail;
                 property <length> step: (Prefs.s.labels ? 56px : 44px) + 6px;
                 Rectangle { x: parent.width - 1px; width: 1px; background: Theme.line; }
-                // The marker slides between tabs.
+                // The marker and the small bar at the edge slide between tabs.
                 Rectangle {
+                    x: 0;
+                    y: marker.y + marker.height / 2 - 9px;
+                    width: 3px;
+                    height: 18px;
+                    border-radius: 1.5px;
+                    background: Theme.accent;
+                }
+                marker := Rectangle {
                     x: 10px;
                     y: 16px + root.page * parent.step + (root.page > 1 ? 17px : 0px);
                     width: parent.width - 21px;
@@ -200,18 +324,16 @@ export component App inherits Window {
                     alignment: start;
                     RailTab {
                         label: "Download";
-                        icon: @image-url("icons/circle-arrow-down.svg");
-                        icon-on: @image-url("icons/circle-arrow-down-on.svg");
+                        kind: Motion.arrow;
                         checked: root.page == 0;
-                        clicked => { root.page = 0; }
+                        go => { root.page = 0; }
                     }
                     RailTab {
                         label: "Queue";
-                        icon: @image-url("icons/layers.svg");
-                        icon-on: @image-url("icons/layers-on.svg");
+                        kind: Motion.layers;
                         badge: root.running;
                         checked: root.page == 1;
-                        clicked => { root.page = 1; }
+                        go => { root.page = 1; }
                     }
                     Rectangle {
                         height: 11px;
@@ -219,17 +341,15 @@ export component App inherits Window {
                     }
                     RailTab {
                         label: "Customize";
-                        icon: @image-url("icons/palette.svg");
-                        icon-on: @image-url("icons/palette-on.svg");
+                        kind: Motion.brush;
                         checked: root.page == 2;
-                        clicked => { root.page = 2; }
+                        go => { root.page = 2; }
                     }
                     RailTab {
                         label: "Settings";
-                        icon: @image-url("icons/settings.svg");
-                        icon-on: @image-url("icons/settings-on.svg");
+                        kind: Motion.gear;
                         checked: root.page == 3;
-                        clicked => { root.page = 3; }
+                        go => { root.page = 3; }
                     }
                 }
             }
@@ -311,15 +431,21 @@ export component App inherits Window {
                             }
                             if input.bad: Label { text: "Not a web link"; size: 12px; color: Theme.error; }
                             IconButton {
-                                label: "Download link";
-                                enabled: input.text != "";
-                                opacity: self.enabled ? 1 : 0.4;
-                                icon: @image-url("icons/download.svg");
-                                clicked => { input.bad = !root.download-link(input.text); }
+                                label: self.on ? "Download link" : "Paste link";
+                                icon: @image-url("icons/clipboard-paste.svg");
+                                alt: @image-url("icons/download.svg");
+                                on: input.text != "";
+                                clicked => {
+                                    if (input.text == "") { paste-link(); } else { input.bad = !root.download-link(input.text); }
+                                }
                             }
                         }
                     }
-                    Label { text: "Design preview. Tab detection is real, but downloads are simulated."; size: 12px; color: Theme.muted; }
+                    if !root.ready: Label {
+                        text: root.tool-note + ". Downloads start when this is complete.";
+                        size: 12px;
+                        color: Theme.muted;
+                    }
                 }
 
                 Page {
@@ -332,15 +458,28 @@ export component App inherits Window {
                             first: i == 0;
                             toggle => { root.toggle(i); }
                             remove => { root.remove(i); }
+                            reveal => { root.reveal-job(i); }
                         }
                     }
                     if root.jobs.length > 0: Group {
                         Row {
                             first: true;
+                            icon: @image-url("icons/layers.svg");
+                            title: root.busy ? "Pause all" : "Resume all";
+                            detail: "Paused downloads continue from the same place";
+                            IconButton {
+                                label: root.busy ? "Pause all" : "Resume all";
+                                icon: @image-url("icons/pause.svg");
+                                alt: @image-url("icons/play.svg");
+                                on: !root.busy;
+                                clicked => { root.toggle-all(); }
+                            }
+                        }
+                        Row {
                             icon: @image-url("icons/eraser.svg");
                             title: "Clear finished downloads";
                             detail: "Your files stay on the disk";
-                            IconButton { label: "Clear finished"; icon: @image-url("icons/trash-2.svg"); clicked => { root.clear-finished(); } }
+                            MotionButton { label: "Clear finished"; kind: Motion.lid; clicked => { root.clear-finished(); } }
                         }
                     }
                 }
@@ -443,6 +582,66 @@ export component App inherits Window {
                     title: "Settings";
                     open: root.page == 3;
                     Group {
+                        title: "Files";
+                        Row {
+                            first: true;
+                            icon: @image-url("icons/folder.svg");
+                            title: "Save folder";
+                            detail: Prefs.s.folder;
+                            IconButton {
+                                label: "Open the save folder";
+                                icon: @image-url("icons/folder.svg");
+                                alt: @image-url("icons/folder-open.svg");
+                                on: self.hover;
+                                clicked => { root.open-folder(); }
+                            }
+                            Press {
+                                label: "Change the save folder";
+                                width: 76px * Theme.scale;
+                                height: 32px;
+                                border-radius: Theme.radius;
+                                background: self.hover ? Theme.line : Theme.field;
+                                clicked => { root.choose-folder(); }
+                                Label { text: "Change"; size: 13px; }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/folder-tree.svg");
+                            title: "A folder for each channel";
+                            detail: "Puts files in a subfolder with the channel name";
+                            Check { label: "A folder for each channel"; checked: Prefs.s.channel-folders; clicked => { Prefs.s.channel-folders = !Prefs.s.channel-folders; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/music.svg");
+                            title: "Audio format";
+                            Segments {
+                                name: "Audio format";
+                                width: 210px * Theme.scale;
+                                options: ["MP3", "M4A", "Original"];
+                                current: Prefs.s.audio;
+                                picked(i) => { Prefs.s.audio = i; Prefs.save(); }
+                            }
+                        }
+                        Row {
+                            icon: @image-url("icons/tags.svg");
+                            title: "Add details to files";
+                            detail: "Title, channel, chapters and thumbnail";
+                            Check { label: "Add details to files"; checked: Prefs.s.details; clicked => { Prefs.s.details = !Prefs.s.details; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/captions.svg");
+                            title: "Add English subtitles";
+                            detail: "Only for videos that have them";
+                            Check { label: "Add English subtitles"; checked: Prefs.s.subtitles; clicked => { Prefs.s.subtitles = !Prefs.s.subtitles; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/scissors.svg");
+                            title: "Cut out sponsor parts";
+                            detail: "Uses SponsorBlock, for YouTube only";
+                            Check { label: "Cut out sponsor parts"; checked: Prefs.s.skip-sponsors; clicked => { Prefs.s.skip-sponsors = !Prefs.s.skip-sponsors; Prefs.save(); } }
+                        }
+                    }
+                    Group {
                         title: "Downloads";
                         Row {
                             first: true;
@@ -472,14 +671,41 @@ export component App inherits Window {
                         title: "App";
                         Row {
                             first: true;
+                            icon: @image-url("icons/bell.svg");
+                            title: "Notifications";
+                            detail: "Shows where each file was saved";
+                            Check { label: "Notifications"; checked: Prefs.s.notify; clicked => { Prefs.s.notify = !Prefs.s.notify; Prefs.save(); } }
+                        }
+                        Row {
+                            icon: @image-url("icons/refresh-cw.svg");
+                            title: "Update yt-dlp";
+                            detail: root.tool-note;
+                            MotionButton { label: "Update yt-dlp"; enabled: root.ready; kind: Motion.refresh; clicked => { root.update-tools(); } }
+                        }
+                        Row {
                             icon: @image-url("icons/rotate-ccw.svg");
                             title: "Reset all settings";
                             detail: "Also resets the look of the app";
-                            IconButton { label: "Reset all settings"; icon: @image-url("icons/rotate-ccw.svg"); clicked => { root.reset(); } }
+                            MotionButton { label: "Reset all settings"; kind: Motion.undo; clicked => { root.reset(); } }
                         }
                     }
                 }
             }
+        }
+    }
+    }
+
+    VerticalLayout {
+        x: parent.width - self.width - 16px;
+        y: parent.height - self.height - 16px;
+        width: 340px;
+        height: self.preferred-height;
+        spacing: 8px;
+        for toast in root.toasts: ToastCard {
+            toast: toast;
+            open(f) => { root.open(f); }
+            reveal(f) => { root.reveal(f); }
+            closed => { root.close-toast(toast.id); }
         }
     }
 }

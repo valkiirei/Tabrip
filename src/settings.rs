@@ -20,6 +20,7 @@ pub fn defaults() -> Settings {
         channel_folders: false,
         playlist_folders: true,
         audio: 0,
+        quality: 0,
         subtitles: false,
         details: true,
         skip_sponsors: false,
@@ -34,6 +35,15 @@ pub fn defaults() -> Settings {
         speed: 0,
         cookies: false,
         extra: Default::default(),
+        ring: false,
+        tall: false,
+        music_tags: false,
+        sites: true,
+        offers: true,
+        hotkey: 1,
+        tray: false,
+        autostart: false,
+        auto_update: true,
     }
 }
 
@@ -63,13 +73,15 @@ fn parse(text: &str) -> Settings {
         all.extend(saved);
     }
     let mut s: Settings = serde_json::from_value(all).unwrap_or_else(|_| defaults());
-    s.preset = s.preset.clamp(0, 2);
+    s.preset = s.preset.clamp(0, 3);
+    s.hotkey = s.hotkey.clamp(0, 3);
     s.accent = s.accent.clamp(0, 5);
     s.radius = s.radius.clamp(0.0, 20.0);
     s.motion = s.motion.clamp(0, 2);
     s.text_size = s.text_size.clamp(0, 2);
     s.parallel = s.parallel.clamp(1, 5);
     s.audio = s.audio.clamp(0, 2);
+    s.quality = s.quality.clamp(0, 3);
     s.codec = s.codec.clamp(0, 3);
     s.container = s.container.clamp(0, 2);
     s.resolution = s.resolution.clamp(0, 4);

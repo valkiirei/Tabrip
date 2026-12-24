@@ -69,6 +69,67 @@ pub fn update_yt_dlp() -> Result<(), String> {
     fetch(YT_DLP, "yt-dlp", &[])
 }
 
+/// True when GitHub has another version than ours. It looks once a day at most.
+pub fn yt_dlp_is_old() -> bool {
+    let mark = dir().join("checked");
+    let recent = fs::metadata(&mark).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+    if !dir().join("yt-dlp").is_dir() || recent.is_some_and(|t| t.as_secs() < 86_400) {
+        return false;
+    }
+    let Ok((newest, _)) = release("yt-dlp/yt-dlp") else { return false };
+    let _ = fs::write(&mark, "");
+    version().is_some_and(|v| v != newest)
+}
+
+/// The name of the newest version, and its files.
+fn release(repo: &str) -> Result<(String, serde_json::Value), String> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
+    let out = curl().args(["-fsSL", "--max-time", "15", "--proto", "=https", "-A", "tabrip", &url]).output();
+    let v: serde_json::Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
+    let tag = v["tag_name"].as_str().ok_or("No published version found")?;
+    Ok((tag.trim_start_matches('v').into(), v["assets"].clone()))
+}
+
+const REPO: &str = "valkiirei/Tabrip";
+const EXE: &str = "tabrip.exe";
+
+fn newer(new: &str, old: &str) -> bool {
+    let parts = |v: &str| v.split('.').map(|p| p.parse().unwrap_or(0)).collect::<Vec<u32>>();
+    parts(new) > parts(old)
+}
+
+/// The version that the user can update to.
+pub fn app_update() -> Result<Option<String>, String> {
+    let (tag, _) = release(REPO)?;
+    Ok(newer(&tag, env!("CARGO_PKG_VERSION")).then_some(tag))
+}
+
+/// Replaces this exe file with the newest one. The user must then start the app again.
+pub fn install_app_update() -> Result<PathBuf, String> {
+    let text = |e: std::io::Error| format!("Could not update tabrip: {e}");
+    let (_, files) = release(REPO)?;
+    let file = files.as_array().into_iter().flatten().find(|f| f["name"] == EXE).ok_or("The new version has no exe file")?;
+    let url = file["browser_download_url"].as_str().unwrap_or_default();
+    // GitHub gives the checksum of each file. Do not install a file that has none.
+    let sum = file["digest"].as_str().and_then(|d| d.strip_prefix("sha256:")).ok_or("The new version has no checksum")?;
+    let exe = std::env::current_exe().map_err(text)?;
+    let (new, old) = (exe.with_extension("new"), exe.with_extension("old"));
+    run(curl().args(["-fsSL", "--retry", "3", "--proto", "=https", "-o"]).arg(&new).arg(url), "tabrip")?;
+    let out = command(system("certutil.exe")).arg("-hashfile").arg(&new).arg("SHA256").output().map_err(text)?;
+    if !String::from_utf8_lossy(&out.stdout).lines().any(|l| l.trim().eq_ignore_ascii_case(sum)) {
+        let _ = fs::remove_file(&new);
+        return Err("The new version was damaged on the way. Try again".into());
+    }
+    // Windows cannot replace a program that runs, but it can rename it.
+    let _ = fs::remove_file(&old);
+    fs::rename(&exe, &old).map_err(text)?;
+    if let Err(e) = fs::rename(&new, &exe) {
+        let _ = fs::rename(&old, &exe);
+        return Err(text(e));
+    }
+    Ok(exe)
+}
+
 pub fn version() -> Option<String> {
     let out = command(yt_dlp()?).args(["--ignore-config", "--version"]).output().ok()?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_string())
@@ -98,10 +159,13 @@ pub fn curl() -> Command {
     command(if cfg!(windows) { system("curl.exe") } else { "curl".into() })
 }
 
+pub fn windows_dir() -> PathBuf {
+    std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()).into()
+}
+
 // Git for Windows also has a tar, which cannot open zip files, so use the full path.
 fn system(exe: &str) -> PathBuf {
-    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
-    Path::new(&root).join("System32").join(exe)
+    windows_dir().join("System32").join(exe)
 }
 
 fn run(c: &mut Command, name: &str) -> Result<(), String> {
@@ -127,4 +191,13 @@ pub fn reveal(path: &Path) {
     }
     #[cfg(not(windows))]
     open(path.parent().unwrap_or(path));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compares_versions() {
+        assert!(super::newer("0.10.0", "0.9.9") && super::newer("1.0", "0.9.9"));
+        assert!(!super::newer("0.4.0", "0.4.0") && !super::newer("0.3.9", "0.4.0"));
+    }
 }

@@ -2,7 +2,7 @@
 import { Prefs, Theme } from "theme.slint";
 import { Icon } from "widgets.slint";
 
-export enum Motion { arrow, layers, brush, gear, drop, lid, undo, refresh }
+export enum Motion { arrow, layers, brush, gear, drop, lid, undo, refresh, sliders, snip }
 
 export component MotionIcon inherits Rectangle {
     in property <Motion> kind;
@@ -76,6 +76,27 @@ export component MotionIcon inherits Rectangle {
         size: root.size;
         colorize: tint;
         source: on ? on-frames[frame] : off-frames[frame];
+    }
+    // The knobs move to the other side and back.
+    if kind == Motion.sliders: Rectangle {
+        for row in 3: Rectangle {
+            property <float> place: 0.5 + [-0.2, 0.22, -0.05][row] * (1 - 2 * out);
+            Rectangle { x: 3 * u; y: (5 + row * 7) * u - 1 * u; width: 18 * u; height: 2 * u; border-radius: u; background: tint; }
+            Rectangle {
+                x: root.size * place - 3 * u;
+                y: (2 + row * 7) * u;
+                width: 6 * u;
+                height: 6 * u;
+                border-radius: 3 * u;
+                background: tint;
+            }
+        }
+    }
+    if kind == Motion.snip: Icon {
+        property <[image]> frames: [@image-url("icons/snip-0.svg"), @image-url("icons/snip-1.svg"), @image-url("icons/snip-2.svg")];
+        size: root.size;
+        colorize: tint;
+        source: frames[min(floor(out * 3), 2)];
     }
     if kind == Motion.drop: Rectangle {
         Icon { size: root.size; colorize: tint; source: @image-url("icons/part-tray.svg"); }

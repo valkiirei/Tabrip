@@ -19,6 +19,8 @@ export struct Settings {
     channel-folders: bool,
     playlist-folders: bool,
     audio: int,
+    /// 0 is the best quality, then 192, 128 and 64 kbit/s.
+    quality: int,
     subtitles: bool,
     details: bool,
     skip-sponsors: bool,
@@ -33,6 +35,41 @@ export struct Settings {
     speed: int,
     cookies: bool,
     extra: string,
+    ring: bool,
+    tall: bool,
+    music-tags: bool,
+    sites: bool,
+    offers: bool,
+    hotkey: int,
+    tray: bool,
+    autostart: bool,
+    auto-update: bool,
+}
+
+/// The choices in the Exact tab, for one download.
+@rust-attr(derive(serde::Serialize, serde::Deserialize))
+@rust-attr(serde(default))
+export struct Exact {
+    start: float,
+    /// 0 means the end of the video.
+    end: float,
+    gif: bool,
+    fit: int,
+    chapters: bool,
+    languages: string,
+    transcript: bool,
+    sponsors: bool,
+    promotion: bool,
+    reminders: bool,
+    intros: bool,
+    talking: bool,
+}
+
+/// Times such as 1:05.5, made in Rust.
+export global Clock {
+    pure callback show(float) -> string;
+    /// -1 when the text is not a time.
+    pure callback read(string) -> float;
 }
 
 export global Prefs {

@@ -1,4 +1,4 @@
-import { Prefs, Theme } from "theme.slint";
+import { Clock, Prefs, Theme } from "theme.slint";
 
 export component Label inherits Text {
     in property <length> size: 14px;
@@ -213,6 +213,7 @@ export component TextField inherits Rectangle {
     border-color: Theme.muted;
     clip: true;
     changed text => { input.text = text; }
+    public function reset() { input.text = root.text; }
     init => { input.text = text; }
     if input.text == "": Label { x: 12px; text: root.hint; size: 13px; color: Theme.muted; }
     input := TextInput {
@@ -230,6 +231,118 @@ export component TextField inherits Rectangle {
         accepted => { root.accepted(self.text); }
         // Also save when the user clicks somewhere else.
         changed has-focus => { if (!self.has-focus && self.text != root.text) { root.accepted(self.text); } }
+    }
+}
+
+/// A text button.
+export component Button inherits Press {
+    in property <image> icon;
+    in property <bool> strong;
+    height: 34px;
+    min-width: text.preferred-width + (icon.width > 0 ? 54px : 28px);
+    border-radius: Theme.radius;
+    opacity: self.enabled ? 1 : 0.4;
+    background: strong ? (self.hover ? Theme.accent.with-alpha(0.88) : Theme.accent) : self.hover ? Theme.line : Theme.field;
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        if root.icon.width > 0: VerticalLayout { alignment: center; Icon { size: 16px; source: root.icon; colorize: strong ? Theme.on-accent : Theme.text; } }
+        text := Label { text: root.label; size: 13px; font-weight: strong ? 600 : 400; color: strong ? Theme.on-accent : Theme.text; }
+    }
+}
+
+/// A time that the user can type. It goes back to the old value when the text is not a time.
+export component TimeField inherits TextField {
+    in property <float> value;
+    in property <bool> to-end;
+    callback chosen(float);
+    width: 92px * Theme.scale;
+    text: to-end ? "End" : Clock.show(value);
+    accepted(t) => {
+        if (Clock.read(t) >= 0) { root.chosen(Clock.read(t)); } else { self.reset(); }
+    }
+}
+
+/// Two handles that choose a part of a video. An `end` of 0 means the end of the video.
+export component RangeBar inherits Rectangle {
+    in property <float> start;
+    in property <float> end;
+    in property <float> maximum;
+    /// The selected part will be removed.
+    in property <bool> removes;
+    in property <float> playhead: -1;
+    in property <image> strip;
+    /// The new start and end, and the time that the user looks at.
+    callback changed-to(float, float, float);
+    callback released;
+    height: 58px;
+    property <float> last: end <= 0 ? maximum : end;
+    property <length> travel: self.width - 24px;
+    property <length> left: 12px + travel * (maximum > 0 ? clamp(start / maximum, 0, 1) : 0);
+    property <length> right: 12px + travel * (maximum > 0 ? clamp(last / maximum, 0, 1) : 1);
+    // Exactly at the right edge, the end follows the end of the video.
+    pure function open-end(t: float) -> float { t >= maximum - 0.01 ? 0 : t }
+    Rectangle {
+        x: 12px;
+        width: root.travel;
+        border-radius: min(Theme.radius, 12px);
+        background: Theme.field;
+        clip: true;
+        Image { width: 100%; height: 100%; source: root.strip; image-fit: fill; }
+        Rectangle { x: 0; width: root.left - 12px; background: Theme.bg; opacity: root.removes ? 0 : 0.72; }
+        Rectangle { x: root.right - 12px; width: parent.width - self.x; background: Theme.bg; opacity: root.removes ? 0 : 0.72; }
+        Rectangle { x: root.left - 12px; width: root.right - root.left; background: Theme.error; opacity: root.removes ? 0.4 : 0; }
+    }
+    Rectangle {
+        x: root.left;
+        width: root.right - root.left;
+        border-width: 2px;
+        border-color: root.removes ? Theme.error : Theme.accent;
+    }
+    if root.playhead >= 0 && root.maximum > 0: Rectangle {
+        x: 12px + root.travel * root.playhead / root.maximum - 1px;
+        width: 2px;
+        background: #ffffff;
+    }
+    for side in 2: Rectangle {
+        x: (side == 0 ? root.left - self.width : root.right);
+        width: 12px;
+        border-radius: 5px;
+        background: root.removes ? Theme.error : Theme.accent;
+        accessible-role: slider;
+        accessible-label: side == 0 ? "Start" : "End";
+        accessible-value: Clock.show(side == 0 ? root.start : root.last);
+        Rectangle { width: 2px; height: 16px; border-radius: 1px; background: Theme.on-accent; }
+        focus := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+                    move((side == 0 ? root.start : root.last) + (e.text == Key.LeftArrow ? -0.1 : 0.1) * (e.modifiers.shift ? 10 : 1));
+                    root.released();
+                    return accept;
+                }
+                reject
+            }
+        }
+        function move(t: float) {
+            if (side == 0) {
+                root.changed-to(clamp(t, 0, max(root.last - 0.1, 0)), root.end, clamp(t, 0, max(root.last - 0.1, 0)));
+            } else {
+                root.changed-to(root.start, open-end(clamp(t, root.start + 0.1, root.maximum)), clamp(t, root.start + 0.1, root.maximum));
+            }
+        }
+        TouchArea {
+            x: -6px;
+            width: parent.width + 12px;
+            mouse-cursor: ew-resize;
+            property <length> grip;
+            pointer-event(e) => {
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { self.grip = self.mouse-x; focus.focus(); }
+                if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up) { root.released(); }
+            }
+            moved => {
+                move((side == 0 ? root.start : root.last) + (self.mouse-x - self.grip) / root.travel * root.maximum);
+            }
+        }
     }
 }
 

@@ -6,6 +6,48 @@ tabrip is a small Windows app that downloads videos with yt-dlp. It finds the vi
 
 The app needs yt-dlp, ffmpeg and Deno. If one is missing, the app downloads it from the official GitHub releases (275 MB in total) to `%LOCALAPPDATA%\tabrip\tools`. Downloads start when this is complete.
 
+## Install
+
+Run `tabrip-setup.exe`. It installs the app for your user only. You can also run `tabrip.exe` without an installation.
+
+The files are not signed, so Windows can show a warning.
+
+## Formats
+
+| Format | Result |
+| --- | --- |
+| Best | The best video that the site has |
+| 1080p | An MP4 file that plays on most devices |
+| Audio | A sound file. Choose the quality next to the Download button |
+| Music | A video with the cover, the title and bars that follow the sound |
+
+A higher audio quality than the site has is not possible.
+
+For Music, choose the style (Bars or Ring) and the shape (Wide or Phone) in Settings.
+
+## Faster downloads
+
+- Press **Ctrl+Alt+D** in any window to download the open tab. You can change these keys in Settings.
+- Copy a video link. The app then asks if you want to download it.
+- Drag a link onto the window.
+- Use the mini mode: a small window with one button.
+- Turn on **Keep running when closed** to keep the app next to the clock.
+
+If you already have a video, the app tells you before it downloads the video again.
+
+## Exactly what you want
+
+This tab has more choices for one download: a part of the video, a maximum file size, GIF, chapters, subtitles, a text transcript, and the parts that SponsorBlock removes. You can save your choices as a preset.
+
+## Editor
+
+1. Drop a video on the window, or click the scissors next to a finished download.
+2. Move the two handles to select a part.
+3. Choose **Keep** or **Remove**.
+4. Click **Save a new file**. The original file does not change.
+
+The editor plays 2 minutes at most.
+
 ## Playlists
 
 1. Open a playlist in your browser, or paste its link.
@@ -30,12 +72,15 @@ Turn on **Advanced mode** in Settings to set the codec, file type, resolution, f
 | Ctrl+D | Download the video in the open tab |
 | Ctrl+V | Paste a link |
 | Ctrl+O | Open the save folder |
-| Ctrl+1 to Ctrl+4 | Go to a tab |
+| Ctrl+M | Turn the mini mode on or off |
+| Ctrl+1 to Ctrl+6 | Go to a tab |
 
 ## Limits
 
 - The app reads the first 2000 videos of a playlist.
 - The preview is for YouTube only.
+- The app cannot download all open tabs at once. Browsers show only the address of the active tab.
+- The app is in English only.
 - When you close the app, active downloads pause. To continue, open the Queue tab and resume them.
 
 ## How tab detection works
@@ -60,6 +105,18 @@ Install Rust, then run this command:
 To show a sample video page, run this command:
 
     cargo run -- --sample
+
+## Make the installer
+
+Install NSIS, then run this command:
+
+    makensis -DEXE=<full path to tabrip.exe> -DVERSION=0.4.0 -DOUT=tabrip-setup.exe installer/tabrip.nsi
+
+For the app update, publish a GitHub release with the tag `v0.4.0` and the file `tabrip.exe`. The app compares the SHA-256 checksum from GitHub with the file.
+
+## Problem reports
+
+The copy button next to a failed download copies a report. The report contains the video link.
 
 ## Test
 

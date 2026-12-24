@@ -1,10 +1,13 @@
 //! Runs yt-dlp for each download and keeps the list on the disk.
 
-use crate::{JobState, Settings, settings, tools};
+use crate::media::{self, Edit, Kind};
+use crate::{Exact, JobState, Settings, preview, settings, tools, visual};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::{fs, thread};
 
@@ -14,6 +17,9 @@ pub struct Item {
     pub url: String,
     pub title: String,
     pub preset: i32,
+    /// The sound quality for the format Audio. 0 is the best.
+    #[serde(default)]
+    quality: i32,
     pub folder: PathBuf,
     pub state: JobState,
     pub progress: f32,
@@ -29,12 +35,27 @@ pub struct Item {
     /// Which video on the page to get. 1 is the first or only one.
     #[serde(default = "first")]
     pick: usize,
+    /// The choices from the Exact tab. None is a normal one-click download.
+    #[serde(default)]
+    exact: Option<Exact>,
+    /// The last messages of yt-dlp, for a problem report.
+    #[serde(default)]
+    pub log: String,
     #[serde(skip)]
     process: Option<Child>,
+    /// Stops the work that comes after yt-dlp.
+    #[serde(skip)]
+    cancel: Arc<AtomicBool>,
     /// Changes at each start, so that late output from an old process is ignored.
     #[serde(skip)]
     run: u64,
 }
+
+/// The format "Music": a video with the cover and bars that follow the sound.
+pub const MUSIC: i32 = 3;
+
+/// The file sizes in the Exact tab and the editor, in megabytes.
+pub const SIZES: [u32; 4] = [0, 10, 25, 50];
 
 fn first() -> usize {
     1
@@ -57,10 +78,16 @@ impl Item {
 
     fn stop(&mut self) {
         self.run += 1;
+        self.cancel.store(true, Relaxed);
         if let Some(mut p) = self.process.take() {
             let _ = p.kill();
             let _ = p.wait();
         }
+    }
+
+    /// The download is not the final file: the app makes the result from it.
+    fn converts(&self) -> bool {
+        self.preset == MUSIC || self.exact.as_ref().is_some_and(|e| e.gif || e.fit > 0)
     }
 
     fn delete_parts(&self) {
@@ -74,11 +101,15 @@ enum Line {
     Start { streams: u32, title: String },
     Progress { part: f32, file: String, note: String },
     File(PathBuf),
+    Song { artist: String, title: String },
 }
 
 enum Event {
     Line(Line),
-    End(String),
+    /// The app makes the final file. The number is the part that is complete.
+    Convert(f32),
+    /// The reason for a failure, and the last messages.
+    End(String, String),
 }
 
 pub struct Queue {
@@ -117,7 +148,7 @@ impl Queue {
     }
 
     /// Adds videos at the top, in the given order. Returns how many are new. `playlist` is its title.
-    pub fn add(&mut self, videos: &[Video], playlist: Option<&str>, s: &Settings) -> usize {
+    pub fn add(&mut self, videos: &[Video], playlist: Option<&str>, exact: Option<&Exact>, s: &Settings) -> usize {
         let mut folder = PathBuf::from(s.folder.as_str());
         let numbered = playlist.is_some() && s.playlist_folders;
         if numbered {
@@ -126,7 +157,7 @@ impl Queue {
         let batch = if playlist.is_some() { self.next_id } else { 0 };
         let mut new = vec![];
         for v in videos {
-            let same = |i: &Item| i.url == v.url && i.pick == v.pick && i.preset == s.preset;
+            let same = |i: &Item| i.url == v.url && i.pick == v.pick && i.preset == s.preset && (s.preset != 2 || i.quality == s.quality) && i.exact.as_ref() == exact;
             if self.items.iter().any(|i| same(i) && !matches!(i.state, JobState::Done | JobState::Failed)) {
                 continue;
             }
@@ -135,6 +166,7 @@ impl Queue {
                 url: v.url.clone(),
                 title: v.title.clone(),
                 preset: s.preset,
+                quality: s.quality,
                 folder: folder.clone(),
                 state: JobState::Waiting,
                 progress: 0.0,
@@ -143,7 +175,10 @@ impl Queue {
                 batch,
                 number: if numbered { v.number } else { 0 },
                 pick: v.pick,
+                exact: exact.cloned(),
+                log: String::new(),
                 process: None,
+                cancel: Default::default(),
                 run: 0,
             });
             self.next_id += 1;
@@ -233,11 +268,17 @@ impl Queue {
                     if !seen.contains(&file) {
                         seen.push(file);
                     }
-                    item.progress = overall(*streams, seen.len(), part);
+                    item.progress = overall(*streams, seen.len(), part) * if item.converts() { 0.3 } else { 1.0 };
                     item.note = if item.progress >= 1.0 { "Finishing".into() } else { note };
                 }
                 Event::Line(Line::File(path)) => item.file = Some(path),
-                Event::End(error) => {
+                Event::Line(Line::Song { .. }) => {}
+                Event::Convert(part) => {
+                    item.progress = 0.3 + part * 0.69;
+                    item.note = if item.preset == MUSIC { "making the music video" } else { "making the file" }.into();
+                }
+                Event::End(error, log) => {
+                    item.log = log;
                     let ok = item.process.take().and_then(|mut p| p.wait().ok()).is_some_and(|s| s.success());
                     if ok && item.file.is_some() {
                         item.state = JobState::Done;
@@ -295,17 +336,132 @@ fn start(item: &mut Item, s: &Settings, sender: &Sender<(u64, u64, Event)>) -> R
         .map_err(|e| format!("Cannot start yt-dlp: {e}"))?;
     let (out, err) = (process.stdout.take().unwrap(), process.stderr.take().unwrap());
     item.process = Some(process);
+    item.file = None;
+    item.cancel = Default::default();
     let (id, run, sender) = (item.id, item.run, sender.clone());
+    let finish = Finish::new(item, s);
     thread::spawn(move || {
         let errors = thread::spawn(move || {
-            lines(err).filter(|l| l.starts_with("ERROR:")).last().map_or("yt-dlp stopped".into(), |l| reason(&l))
+            let (mut error, mut log) = (None, std::collections::VecDeque::new());
+            for line in lines(err) {
+                if line.starts_with("ERROR:") {
+                    error = Some(reason(&line));
+                }
+                log.push_back(line);
+                if log.len() > 20 {
+                    log.pop_front();
+                }
+            }
+            (error.unwrap_or("yt-dlp stopped".into()), Vec::from(log).join("\n"))
         });
+        let send = |event| { let _ = sender.send((id, run, event)); };
+        let (mut file, mut song) = (None, Default::default());
         for line in lines(out).filter_map(|l| parse(&l)) {
-            let _ = sender.send((id, run, Event::Line(line)));
+            match line {
+                Line::File(f) => file = Some(f),
+                Line::Song { artist, title } => song = (artist, title),
+                line => send(Event::Line(line)),
+            }
         }
-        let _ = sender.send((id, run, Event::End(errors.join().unwrap_or_default())));
+        let (mut error, mut log) = errors.join().unwrap_or_default();
+        if let Some(file) = file {
+            match finish.run(&file, song, &|part| send(Event::Convert(part))) {
+                Ok(file) => send(Event::Line(Line::File(file))),
+                Err(e) => {
+                    log = format!("{log}\n{e}");
+                    error = e;
+                }
+            }
+        }
+        send(Event::End(error, log));
     });
     Ok(())
+}
+
+/// The work after yt-dlp, with a copy of everything that it needs.
+struct Finish {
+    preset: i32,
+    converts: bool,
+    exact: Exact,
+    style: visual::Style,
+    parts: PathBuf,
+    folder: PathBuf,
+    cancel: Arc<AtomicBool>,
+}
+
+impl Finish {
+    fn new(item: &Item, s: &Settings) -> Self {
+        Finish {
+            preset: item.preset,
+            converts: item.converts(),
+            exact: item.exact.clone().unwrap_or_default(),
+            style: visual::Style { ring: s.ring, tall: s.tall },
+            parts: item.parts(),
+            folder: item.folder.clone(),
+            cancel: item.cancel.clone(),
+        }
+    }
+
+    fn run(&self, file: &Path, (artist, title): (String, String), report: &dyn Fn(f32)) -> Result<PathBuf, String> {
+        let text = |e: std::io::Error| format!("Cannot save the file: {e}");
+        let mut result = file.to_path_buf();
+        if self.converts {
+            result = self.folder.join(file.strip_prefix(self.parts.join("out")).unwrap_or(file));
+            fs::create_dir_all(result.parent().unwrap_or(&self.folder)).map_err(text)?;
+            let megabytes = SIZES[self.exact.fit as usize % SIZES.len()];
+            let small = |f: &Path| fs::metadata(f).is_ok_and(|m| m.len() <= megabytes as u64 * 1_000_000);
+            if self.preset == MUSIC {
+                result.set_extension("mp4");
+                let (cover, (artist, title)) = (file.with_extension("jpg"), song_names(&artist, &title));
+                let song = visual::Song { sound: file, cover: cover.is_file().then_some(&cover), title: &title, artist: &artist };
+                visual::render(&song, self.style, &self.parts.join("text"), &result, report, &self.cancel)?;
+            } else if self.exact.gif {
+                let seconds = media::probe(file)?.seconds;
+                if seconds > 61.0 {
+                    return Err("A GIF can be 60 seconds or less. Choose a shorter part".into());
+                }
+                result.set_extension("gif");
+                media::export(file, &result, &Edit { kind: Kind::Gif, ..Default::default() }, report, &self.cancel)?;
+            } else if small(file) {
+                fs::rename(file, &result).map_err(text)?;
+            } else {
+                result.set_extension("mp4");
+                media::export(file, &result, &Edit { megabytes, ..Default::default() }, report, &self.cancel)?;
+            }
+        }
+        if self.exact.transcript {
+            // yt-dlp puts one subtitle file for each language next to the video: "name.en.srt".
+            let stem = file.file_stem().unwrap_or_default().to_string_lossy().to_string();
+            for f in fs::read_dir(file.parent().unwrap_or(file)).map_err(text)?.flatten().map(|f| f.path()) {
+                let name = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+                if let Some(language) = name.strip_prefix(&stem).and_then(|n| n.strip_suffix(".srt")) {
+                    let words = media::transcript(&String::from_utf8_lossy(&fs::read(&f).map_err(text)?));
+                    let to = result.with_file_name(format!("{}{language}.txt", result.file_stem().unwrap_or_default().to_string_lossy()));
+                    fs::write(to, words).map_err(text)?;
+                    let _ = fs::remove_file(&f);
+                }
+            }
+        }
+        Ok(result)
+    }
+}
+
+/// "Band - Song (Official Video)" becomes ("Band", "Song").
+fn song_names(artist: &str, title: &str) -> (String, String) {
+    let mut t = title.trim().to_string();
+    while let Some(start) = t.rfind(['(', '[']).filter(|_| t.ends_with([')', ']'])) {
+        let inside = t[start..].to_lowercase();
+        let extra = ["official", "video", "audio", "lyric", "visuali", "remaster", "4k", "hd", "hq"];
+        if start == 0 || !extra.iter().any(|w| inside.contains(w)) {
+            break;
+        }
+        t = t[..start].trim_end().to_string();
+    }
+    let artist = artist.trim().trim_end_matches(" - Topic");
+    match [" - ", " – ", " — "].iter().find_map(|d| t.split_once(d)) {
+        Some((a, b)) if !a.trim().is_empty() && !b.trim().is_empty() => (a.trim().into(), b.trim().into()),
+        _ => (artist.into(), t),
+    }
 }
 
 pub fn lines(from: impl std::io::Read) -> impl Iterator<Item = String> {
@@ -319,6 +475,7 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
         "--progress-template",
         "download:@P|%(progress.downloaded_bytes)s|%(progress.total_bytes,progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(progress.filename)s",
         "--print", "before_dl:@S|%(requested_formats.1.format_id&2|1)s|%(title)s",
+        "--print", "after_move:@A|%(artist,uploader|)s|%(track,title)s",
         "--print", "after_move:@F|%(filepath)s",
     ]
     .map(String::from)
@@ -326,9 +483,23 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     let mut add = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     let path = |p: &Path| p.to_string_lossy().to_string();
 
-    add(&["-P", &format!("home:{}", path(&item.folder)), "-P", &format!("temp:{}", path(&item.parts()))]);
+    add(&["-P", &format!("home:{}", path(&if item.converts() { item.parts().join("out") } else { item.folder.clone() })), "-P", &format!("temp:{}", path(&item.parts()))]);
     let number = if item.number > 0 { format!("{:03} ", item.number) } else { String::new() };
-    let name = &format!("{number}%(title).150B [%(id)s].%(ext)s");
+    let exact = item.exact.clone().unwrap_or_default();
+    let trim = exact.start > 0.0 || exact.end > 0.0;
+    // Another part of the same video must not replace the first one.
+    let times = |t: f32| clock(t as u64).replace(':', ".");
+    let part = match (trim, exact.end > 0.0) {
+        (true, true) => format!(" ({}-{})", times(exact.start), times(exact.end)),
+        (true, false) => format!(" ({}-end)", times(exact.start)),
+        _ => String::new(),
+    };
+    let part = match (item.preset == MUSIC, exact.fit) {
+        (true, _) => format!("{part} (music)"),
+        (_, 1..) => format!("{part} ({} MB)", SIZES[exact.fit as usize % SIZES.len()]),
+        _ => part,
+    };
+    let name = &format!("{number}%(title).150B{part} [%(id)s].%(ext)s");
     // Without this, a page with many videos would download all of them.
     add(&["--playlist-items", &item.pick.to_string()]);
     if s.channel_folders && item.number == 0 {
@@ -336,19 +507,99 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
     } else {
         add(&["-o", name]);
     }
+    add(&source(s).iter().map(String::as_str).collect::<Vec<_>>());
+    add(&format(item.preset, item.quality, &exact, s).iter().map(String::as_str).collect::<Vec<_>>());
+    let choice = |value: i32| if s.advanced { value as usize } else { 0 };
+    add(&["--concurrent-fragments", if s.advanced { ["1", "4", "8", "16"][s.parts as usize] } else { "4" }]);
+    match choice(s.speed) {
+        0 => {}
+        n => add(&["--limit-rate", ["", "1M", "5M", "10M"][n]]),
+    }
+    let sound = matches!(item.preset, 2 | MUSIC);
+    if item.preset == MUSIC {
+        add(&["--write-thumbnail", "--convert-thumbnails", "jpg"]);
+    } else if s.details && !exact.gif && exact.fit == 0 {
+        add(&["--embed-metadata", "--embed-chapters", "--embed-thumbnail"]);
+    }
+    if s.music_tags && item.preset == 2 {
+        // The artist and the title from "Artist - Title (Official Video)", and a square cover.
+        add(&["--parse-metadata", r"title:(?i)(?P<meta_artist>.+?) [-–—] (?P<meta_title>.+?)(?:\s*[(\[][^)\]]*(?:official|video|audio|lyric|visuali|remaster|4k|hd|hq)[^)\]]*[)\]])*$"]);
+        // yt-dlp converts only to another type, and no site sends PNG. So the cover is always made square.
+        add(&["--convert-thumbnails", "png", "--ppa", r#"ThumbnailsConvertor+ffmpeg_o:-vf "crop=min(iw\\,ih):min(iw\\,ih)""#]);
+    }
+    let languages: Vec<_> = exact.languages.split([',', ' ']).filter(|l| !l.is_empty()).collect();
+    if !languages.is_empty() {
+        let known = languages.iter().map(|l| format!("{l}.*,{l}")).collect::<Vec<_>>().join(",");
+        if exact.transcript {
+            // Automatic subtitles have many translations, so ask only for the exact language.
+            add(&["--write-subs", "--write-auto-subs", "--convert-subs", "srt", "--sub-langs", &languages.join(",")]);
+        } else if !sound && !exact.gif && exact.fit == 0 {
+            add(&["--embed-subs", "--sub-langs", &known]);
+        } else {
+            add(&["--write-subs", "--convert-subs", "srt", "--sub-langs", &known]);
+        }
+    } else if s.subtitles && !sound {
+        add(&["--embed-subs", "--sub-langs", "en.*"]);
+    }
+    let cuts: Vec<_> = [
+        (exact.sponsors || s.skip_sponsors, "sponsor"), (exact.promotion, "selfpromo"), (exact.reminders, "interaction"),
+        (exact.intros, "intro,outro"), (exact.talking, "music_offtopic"),
+    ].iter().filter(|(on, _)| *on).map(|(_, name)| *name).collect();
+    if !cuts.is_empty() {
+        add(&["--sponsorblock-remove", &cuts.join(",")]);
+    }
+    if trim {
+        let end = if exact.end > 0.0 { format!("{:.2}", exact.end) } else { "inf".into() };
+        add(&["--download-sections", &format!("*{:.2}-{end}", exact.start), "--force-keyframes-at-cuts"]);
+    }
+    if exact.chapters && !item.converts() {
+        add(&["--split-chapters", "-o", &format!("chapter:{number}%(title).120B [%(id)s]/%(section_number)02d %(section_title).100B.%(ext)s")]);
+    }
+    if s.advanced {
+        add(&words(&s.extra).iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    add(&["--", &item.url]);
+    a
+}
+
+/// Where the tools are, and the sign-in.
+fn source(s: &Settings) -> Vec<String> {
+    let mut a: Vec<String> = vec![];
+    let mut add = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
+    let path = |p: &Path| p.to_string_lossy().to_string();
     if let Some(p) = tools::ffmpeg() {
         add(&["--ffmpeg-location", &path(&p)]);
     }
     if let Some(p) = tools::deno() {
         add(&["--js-runtimes", &format!("deno:{}", path(&p))]);
     }
+    if s.advanced && s.cookies {
+        add(&["--cookies-from-browser", "firefox"]);
+    }
+    a
+}
+
+/// Which formats to get, and the type of the file.
+fn format(preset: i32, quality: i32, exact: &Exact, s: &Settings) -> Vec<String> {
+    let mut a: Vec<String> = vec![];
+    let mut add = |args: &[&str]| a.extend(args.iter().map(|s| s.to_string()));
     // Advanced settings count only while the advanced mode is on.
     let choice = |value: i32| if s.advanced { value as usize } else { 0 };
-    add(&["--concurrent-fragments", if s.advanced { ["1", "4", "8", "16"][s.parts as usize] } else { "4" }]);
-    if item.preset == 2 {
-        add(&["-x", "--audio-format", ["mp3", "m4a", "best"][s.audio as usize], "--audio-quality", "0"]);
+    if preset == MUSIC {
+        add(&["-f", "ba[ext=m4a]/ba/b"]);
+    } else if exact.gif {
+        add(&["-S", "res:480"]);
+    } else if exact.fit > 0 && preset != 2 {
+        add(&["-S", "res:1080"]);
+    } else if preset == 2 {
+        let quality = quality.clamp(0, 3) as usize;
+        add(&["-x", "--audio-format", ["mp3", "m4a", "best"][s.audio as usize], "--audio-quality", ["0", "192K", "128K", "64K"][quality]]);
+        // "Original" is not converted, so get a smaller version from the site if it has one.
+        if s.audio == 2 && quality > 0 {
+            add(&["-S", ["", "abr:200", "abr:135", "abr:72"][quality]]);
+        }
     } else {
-        let compatible = item.preset == 1; // 1080p files must play everywhere
+        let compatible = preset == 1; // 1080p files must play everywhere
         let mut sort = vec![];
         match ["", "2160", "1440", "720", "480"][choice(s.resolution)] {
             _ if compatible => sort.push("res:1080".into()),
@@ -373,27 +624,50 @@ fn arguments(item: &Item, s: &Settings) -> Vec<String> {
             c => add(&["--merge-output-format", c, "--remux-video", c]),
         }
     }
-    match choice(s.speed) {
-        0 => {}
-        n => add(&["--limit-rate", ["", "1M", "5M", "10M"][n]]),
-    }
-    if s.advanced && s.cookies {
-        add(&["--cookies-from-browser", "firefox"]);
-    }
-    if s.details {
-        add(&["--embed-metadata", "--embed-chapters", "--embed-thumbnail"]);
-    }
-    if s.subtitles && item.preset != 2 {
-        add(&["--embed-subs", "--sub-langs", "en.*"]);
-    }
-    if s.skip_sponsors {
-        add(&["--sponsorblock-remove", "sponsor"]);
-    }
-    if s.advanced {
-        add(&words(&s.extra).iter().map(String::as_str).collect::<Vec<_>>());
-    }
-    add(&["--", &item.url]);
     a
+}
+
+/// What yt-dlp knows about a video before the download.
+#[derive(Debug, Default, PartialEq)]
+pub struct Details {
+    pub title: String,
+    pub seconds: f32,
+    pub size: String,
+    pub chapters: usize,
+    pub languages: Vec<String>,
+}
+
+/// Starts yt-dlp to get the details. The caller keeps the process, to stop it when they are not needed.
+pub fn details(url: &str, s: &Settings, end: impl FnOnce(Result<Details, String>) + Send + 'static) -> Result<Child, String> {
+    let program = tools::yt_dlp().ok_or("yt-dlp is not installed")?;
+    let mut child = tools::command(program)
+        .args(["--ignore-config", "--no-playlist", "--playlist-items", "1", "--encoding", "utf-8", "--color", "never"])
+        .args(source(s)).args(format(s.preset, s.quality, &Exact::default(), s))
+        .args(["--print", DETAILS, "--", url])
+        .stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("Cannot start yt-dlp: {e}"))?;
+    let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
+    thread::spawn(move || {
+        let error = thread::spawn(move || lines(err).filter(|l| l.starts_with("ERROR:")).last().map(|l| reason(&l)));
+        let found = lines(out).find_map(|l| parse_details(&l));
+        end(found.ok_or_else(|| error.join().ok().flatten().unwrap_or("No details found".into())));
+    });
+    Ok(child)
+}
+
+const DETAILS: &str = "@D\t%(duration|0)s\t%(filesize,filesize_approx|0)s\t%(chapters.:.title|[])j\t%(subtitles|{})j\t%(title)s";
+
+fn parse_details(line: &str) -> Option<Details> {
+    let f: Vec<&str> = line.splitn(6, '\t').collect();
+    let ["@D", seconds, bytes, chapters, subtitles, title] = f[..] else { return None };
+    let list = |t: &str| serde_json::from_str::<serde_json::Value>(t).unwrap_or_default();
+    let bytes: f64 = bytes.parse().unwrap_or(0.0);
+    Some(Details {
+        title: title.into(),
+        seconds: seconds.parse().unwrap_or(0.0),
+        size: if bytes > 0.0 { size(bytes) } else { String::new() },
+        chapters: list(chapters).as_array().map_or(0, Vec::len),
+        languages: list(subtitles).as_object().map(|o| o.keys().filter(|k| *k != "live_chat").cloned().collect()).unwrap_or_default(),
+    })
 }
 
 /// Splits at spaces, but keeps text in double quotes together. A Windows path keeps its backslashes.
@@ -432,6 +706,7 @@ fn parse(line: &str) -> Option<Line> {
             Some(Line::Start { streams: streams.parse().unwrap_or(1), title: title.into() })
         }
         "@F" => Some(Line::File(rest.into())),
+        "@A" => rest.split_once('|').map(|(artist, title)| Line::Song { artist: artist.into(), title: title.into() }),
         "@P" => {
             let mut f = rest.splitn(5, '|');
             let mut number = || f.next().and_then(|t| t.parse::<f64>().ok());
@@ -455,6 +730,7 @@ fn parse(line: &str) -> Option<Line> {
 
 fn size(bytes: f64) -> String {
     match bytes {
+        b if b >= 1e9 => format!("{:.2} GB", b / 1e9),
         b if b >= 1e6 => format!("{:.1} MB", b / 1e6),
         b => format!("{:.0} KB", b / 1e3),
     }
@@ -474,6 +750,79 @@ pub fn reason(line: &str) -> String {
     let end = [". ", "; please report", " (caused by"].iter().filter_map(|e| t.find(e)).min().unwrap_or(t.len());
     let t = &t[..end];
     t.trim_end_matches('.').chars().take(140).collect()
+}
+
+/// What the user can do about a failure.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Fix {
+    None,
+    SignIn,
+    Update,
+    Tools,
+}
+
+/// A text that normal people understand, and a fix. Unknown reasons keep the text of yt-dlp.
+pub fn explain(reason: &str) -> (&str, Fix) {
+    let t = reason.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| t.contains(w));
+    if has(&["not a bot", "confirm your age", "age-restricted", "login required", "log in", "sign in", "private video", "members-only", "only available for registered"]) {
+        ("This video needs you to be signed in", Fix::SignIn)
+    } else if has(&["not installed"]) {
+        ("A download tool is missing", Fix::Tools)
+    } else if has(&["no space left", "not enough space", "errno 28", "disk full"]) {
+        ("The disk is full. Make some space, then try again", Fix::None)
+    } else if has(&["getaddrinfo", "name resolution", "timed out", "connection refused", "network is unreachable", "connection reset", "failed to resolve"]) {
+        ("No connection to the site. Check your internet, then try again", Fix::None)
+    } else if has(&["not available in your country", "geo restrict", "geo-restrict"]) {
+        ("This video is blocked in your country", Fix::None)
+    } else if has(&["video unavailable", "has been removed", "no longer available", "http error 404", "does not exist"]) {
+        ("This video does not exist or was removed", Fix::None)
+    } else if has(&["unsupported url"]) {
+        ("This site or page is not supported", Fix::None)
+    } else if has(&["drm"]) {
+        ("This video is protected and cannot be downloaded", Fix::None)
+    } else if has(&["http error 403", "http error 429", "unable to extract", "signature", "player response", "nsig", "requested format is not available", "yt-dlp stopped"]) {
+        ("The site changed. An update often fixes this", Fix::Update)
+    } else {
+        (reason, Fix::None)
+    }
+}
+
+/// Files that were saved before, also when they are no longer in the queue.
+#[derive(Default)]
+pub struct History(Vec<(String, i32, PathBuf)>);
+
+impl History {
+    fn path() -> PathBuf {
+        settings::data_dir().join("history.json")
+    }
+
+    pub fn load() -> Self {
+        History(fs::read_to_string(Self::path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+    }
+
+    fn key(url: &str) -> &str {
+        preview::id(url).unwrap_or(url)
+    }
+
+    /// Remembers a normal download. A cut part or a GIF is not the full video.
+    pub fn add(&mut self, item: &Item) {
+        let (Some(file), None) = (&item.file, &item.exact) else { return };
+        let key = Self::key(&item.url);
+        self.0.retain(|(k, p, _)| k != key || *p != item.preset);
+        self.0.push((key.into(), item.preset, file.clone()));
+        let done = serde_json::to_string(&self.0).map(|t| fs::write(Self::path(), t));
+        if !matches!(done, Ok(Ok(()))) {
+            eprintln!("The history was not saved");
+        }
+    }
+
+    /// The file, if the user has this video in the same kind of format and did not delete it.
+    pub fn find(&self, url: &str, preset: i32) -> Option<&Path> {
+        // Best and 1080p are both the video.
+        let kind = |p: i32| p.max(1);
+        self.0.iter().rev().find(|(k, p, f)| k == Self::key(url) && kind(*p) == kind(preset) && f.is_file()).map(|(_, _, f)| f.as_path())
+    }
 }
 
 #[cfg(test)]
@@ -518,7 +867,7 @@ mod tests {
         let s = settings::defaults();
         let mut q = queue();
         let v = [video("https://a.b/--exec", 0)];
-        assert_eq!((q.add(&v, None, &s), q.add(&v, None, &s)), (1, 0));
+        assert_eq!((q.add(&v, None, None, &s), q.add(&v, None, None, &s)), (1, 0));
         let a = arguments(&q.items[0], &s);
         assert_eq!(a[a.len() - 2..], ["--", "https://a.b/--exec"]);
     }
@@ -527,8 +876,8 @@ mod tests {
     fn playlist_keeps_its_order_and_reports_once() {
         let s = settings::defaults();
         let mut q = queue();
-        q.add(&[video("https://a.b/old", 0)], None, &s);
-        assert_eq!(q.add(&[video("https://a.b/1", 1), video("https://a.b/2", 2)], Some("Mix: a/b"), &s), 2);
+        q.add(&[video("https://a.b/old", 0)], None, None, &s);
+        assert_eq!(q.add(&[video("https://a.b/1", 1), video("https://a.b/2", 2)], Some("Mix: a/b"), None, &s), 2);
         let urls: Vec<_> = q.items.iter().map(|i| &i.url[12..]).collect();
         assert_eq!(urls, ["1", "2", "old"]);
         assert!(q.items[0].id < q.items[1].id && q.items[0].folder.ends_with("Mix_ a_b"));
@@ -547,7 +896,7 @@ mod tests {
         let mut s = settings::defaults();
         (s.codec, s.container, s.resolution, s.speed, s.extra) = (3, 1, 1, 2, r#"--a "b c" C:\d"#.into());
         let mut q = queue();
-        q.add(&[video("https://a.b/1", 0)], None, &s);
+        q.add(&[video("https://a.b/1", 0)], None, None, &s);
         let off = arguments(&q.items[0], &s);
         assert!(!off.iter().any(|a| a == "-S" || a == "--limit-rate" || a == "--a"));
         s.advanced = true;
@@ -555,6 +904,91 @@ mod tests {
         for part in ["|-S|res:2160,vcodec:av01|", "|--remux-video|mp4|", "|--limit-rate|5M|", r"|--a|b c|C:\d|--|https://a.b/1"] {
             assert!(on.contains(part), "{part} in {on}");
         }
+    }
+
+    #[test]
+    fn exact_choices_become_options() {
+        let mut s = settings::defaults();
+        let mut q = queue();
+        let e = Exact { start: 5.0, end: 65.5, languages: "en, es".into(), intros: true, chapters: true, ..Default::default() };
+        q.add(&[video("https://a.b/1", 0)], None, Some(&e), &s);
+        let a = arguments(&q.items[0], &s).join("|");
+        for part in ["|*5.00-65.50|", " (0:05-1:05) ".replace(':', ".").as_str(), "|en.*,en,es.*,es|", "|--sponsorblock-remove|intro,outro|", "|--split-chapters|"] {
+            assert!(a.contains(part), "{part} in {a}");
+        }
+        let e = Exact { fit: 1, ..Default::default() };
+        assert_eq!(q.add(&[video("https://a.b/1", 0)], None, Some(&e), &s), 1);
+        assert!(q.items[0].converts() && arguments(&q.items[0], &s).iter().any(|a| a.starts_with("home:") && a.ends_with("out")));
+        s.preset = MUSIC;
+        q.add(&[video("https://a.b/1", 0)], None, None, &s);
+        assert!(arguments(&q.items[0], &s).join("|").contains("|--write-thumbnail|"));
+    }
+
+    #[test]
+    fn audio_quality_stays_with_the_download() {
+        let mut s = settings::defaults();
+        (s.preset, s.quality) = (2, 2);
+        let mut q = queue();
+        q.add(&[video("https://a.b/1", 0)], None, None, &s);
+        (s.quality, s.audio) = (0, 2);
+        let a = arguments(&q.items[0], &s).join("|");
+        assert!(a.contains("|--audio-quality|128K|") && a.contains("|abr:135|"), "{a}");
+        assert_eq!(q.add(&[video("https://a.b/1", 0)], None, None, &s), 1);
+    }
+
+    /// Real downloads. PAGE is the address of a page with one video:
+    /// PAGE=http://127.0.0.1:8000/page.html cargo test real -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_downloads() {
+        let page = std::env::var("PAGE").unwrap();
+        let dir = std::env::temp_dir().join(format!("tabrip-real-{}", std::process::id()));
+        let mut s = settings::defaults();
+        s.folder = dir.to_string_lossy().as_ref().into();
+        s.parallel = 5;
+        s.music_tags = true;
+        let mut q = queue();
+        let e = Exact::default;
+        for (preset, exact) in [
+            (0, None), (2, None), (3, None),
+            (0, Some(Exact { start: 2.0, end: 5.0, ..e() })), (0, Some(Exact { gif: true, start: 1.0, end: 3.0, ..e() })),
+            (0, Some(Exact { fit: 1, ..e() })), (0, Some(Exact { transcript: true, languages: "en".into(), ..e() })),
+        ] {
+            s.preset = preset;
+            q.add(&[video(&page, 0)], None, exact.as_ref(), &s);
+        }
+        let start = std::time::Instant::now();
+        while q.busy() && start.elapsed().as_secs() < 90 {
+            q.tick(&s);
+            thread::sleep(std::time::Duration::from_millis(50));
+        }
+        for i in &q.items {
+            println!("{} {:?} {} {} {:?}", i.preset, i.state, i.note, i.log, i.file.as_ref().map(|f| f.file_name().unwrap().to_owned()));
+        }
+        println!("{dir:?}");
+        assert!(q.items.iter().all(|i| i.state == JobState::Done && i.file.as_ref().is_some_and(|f| f.is_file())));
+        assert!(!dir.join(".tabrip").exists(), "partial files are left");
+    }
+
+    #[test]
+    fn cleans_song_names() {
+        let is = |a: &str, t: &str, x: &str, y: &str| assert_eq!(song_names(a, t), (x.into(), y.into()));
+        is("BandVEVO", "Band - Song (Live) (Official Video) [4K]", "Band", "Song (Live)");
+        is("Band - Topic", "Song", "Band", "Song");
+        is("Band", "(Official)", "Band", "(Official)");
+    }
+
+    #[test]
+    fn reads_details() {
+        let d = parse_details("@D\t63.5\t2500000\t[\"a\", \"b\"]\t{\"en\": [], \"live_chat\": []}\tA\tB").unwrap();
+        assert_eq!((d.seconds, d.size.as_str(), d.chapters, d.languages.len(), d.title.as_str()), (63.5, "2.5 MB", 2, 1, "A\tB"));
+    }
+
+    #[test]
+    fn explains_failures() {
+        assert_eq!(explain("Sign in to confirm you’re not a bot").1, Fix::SignIn);
+        assert_eq!(explain("Unable to download video data: HTTP Error 403: Forbidden").1, Fix::Update);
+        assert_eq!(explain("Something else"), ("Something else", Fix::None));
     }
 
     #[test]

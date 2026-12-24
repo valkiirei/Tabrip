@@ -1,0 +1,251 @@
+export struct TabInfo { title: string, url: string, site: string, is-video: bool }
+export enum JobState { waiting, active, done, failed }
+export struct Job { title: string, detail: string, progress: float, state: JobState }
+
+global Theme {
+    out property <color> bg: #16171b;
+    out property <color> raised: #202228;
+    out property <color> hover: #2a2d35;
+    out property <color> text: #eeeef0;
+    out property <color> muted: #9a9da8;
+    out property <color> accent: #ff7d5c;
+    out property <color> on-accent: #23100a;
+}
+
+component Action inherits Rectangle {
+    in property <string> text;
+    in property <bool> primary;
+    in property <bool> enabled: true;
+    callback clicked;
+    height: primary ? 44px : 28px;
+    min-width: label.preferred-width + (primary ? 32px : 20px);
+    border-radius: primary ? 10px : 7px;
+    background: primary ? (touch.has-hover ? Theme.accent.brighter(12%) : Theme.accent)
+        : (touch.has-hover ? Theme.hover : transparent);
+    border-width: focus.has-focus ? 2px : 0px;
+    border-color: Theme.text;
+    opacity: enabled ? 1 : 0.4;
+    animate background { duration: 120ms; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { root.clicked(); }
+    label := Text {
+        text: root.text;
+        color: primary ? Theme.on-accent : Theme.text;
+        font-size: primary ? 15px : 12px;
+        font-weight: primary ? 600 : 500;
+    }
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.clicked(); return accept; }
+            reject
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component Presets inherits Rectangle {
+    in-out property <int> current;
+    height: 34px;
+    border-radius: 9px;
+    background: Theme.bg;
+    property <length> cell: (self.width - 6px) / 3;
+    Rectangle {
+        x: 3px + root.current * root.cell;
+        y: 3px;
+        width: root.cell;
+        height: 28px;
+        border-radius: 7px;
+        background: Theme.hover;
+        animate x { duration: 160ms; easing: ease-out; }
+    }
+    for name[i] in ["Best", "1080p", "Audio"]: Rectangle {
+        x: 3px + i * root.cell;
+        width: root.cell;
+        border-radius: 7px;
+        border-width: focus.has-focus ? 2px : 0px;
+        border-color: Theme.text;
+        accessible-role: radio-button;
+        accessible-label: name;
+        accessible-checkable: true;
+        accessible-checked: i == root.current;
+        accessible-action-default => { root.current = i; }
+        Text {
+            text: name;
+            font-size: 13px;
+            color: i == root.current ? Theme.text : Theme.muted;
+        }
+        focus := FocusScope {
+            key-pressed(e) => {
+                if (e.text == Key.Return || e.text == Key.Space) { root.current = i; return accept; }
+                reject
+            }
+        }
+        TouchArea { mouse-cursor: pointer; clicked => { root.current = i; } }
+    }
+}
+
+component JobRow inherits Rectangle {
+    in property <Job> job;
+    callback act;
+    height: 62px;
+    accessible-role: list-item;
+    accessible-label: job.title + ", " + job.detail;
+    VerticalLayout {
+        padding-top: 10px;
+        spacing: 9px;
+        HorizontalLayout {
+            spacing: 12px;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 3px;
+                Text { text: job.title; font-size: 13px; color: Theme.text; overflow: elide; }
+                Text {
+                    text: job.detail;
+                    font-size: 12px;
+                    color: job.state == JobState.failed ? Theme.accent : Theme.muted;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Action {
+                    text: job.state == JobState.failed ? "Retry" : job.state == JobState.done ? "Clear" : "Cancel";
+                    clicked => { root.act(); }
+                }
+            }
+        }
+        Rectangle {
+            height: 2px;
+            background: Theme.raised;
+            Rectangle {
+                x: 0;
+                width: parent.width * job.progress;
+                background: job.state == JobState.active ? Theme.accent : Theme.muted.with-alpha(0.5);
+            }
+        }
+    }
+}
+
+export component App inherits Window {
+    title: "tabrip";
+    preferred-width: 400px;
+    preferred-height: 640px;
+    min-width: 340px;
+    min-height: 460px;
+    background: Theme.bg;
+    default-font-size: 13px;
+
+    in property <TabInfo> tab;
+    in property <[Job]> jobs;
+    in property <string> note;
+    in-out property <int> preset;
+    in-out property <string> link <=> input.text;
+    callback download-tab;
+    callback download-link(string);
+    callback act(int);
+
+    property <bool> has-tab: tab.url != "";
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 16px;
+
+        Rectangle {
+            background: Theme.raised;
+            border-radius: 16px;
+            vertical-stretch: 0;
+            VerticalLayout {
+                padding: 18px;
+                spacing: 14px;
+                VerticalLayout {
+                    spacing: 6px;
+                    Text {
+                        text: has-tab ? "Open now on " + tab.site : "No browser page found";
+                        color: Theme.muted;
+                        font-size: 12px;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: has-tab ? tab.title : "Open a video in your browser and it appears here.";
+                        color: Theme.text;
+                        font-size: 20px;
+                        font-weight: 600;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        height: 54px;
+                        vertical-alignment: top;
+                    }
+                }
+                Presets { current <=> root.preset; }
+                Action {
+                    primary: true;
+                    enabled: has-tab;
+                    text: !has-tab || tab.is-video ? "Download" : "Try this page";
+                    clicked => { root.download-tab(); }
+                }
+            }
+        }
+
+        Rectangle {
+            height: 40px;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: input.has-focus ? Theme.muted : Theme.hover;
+            HorizontalLayout {
+                padding-left: 14px;
+                padding-right: 6px;
+                spacing: 8px;
+                Rectangle {
+                    horizontal-stretch: 1;
+                    clip: true;
+                    if input.text == "" : Text {
+                        x: 0;
+                        text: "Or paste a link";
+                        color: Theme.muted;
+                    }
+                    input := TextInput {
+                        width: 100%;
+                        height: 100%;
+                        vertical-alignment: center;
+                        single-line: true;
+                        color: Theme.text;
+                        selection-background-color: Theme.accent;
+                        selection-foreground-color: Theme.on-accent;
+                        accessible-role: text-input;
+                        accessible-label: "Video link";
+                        accepted => { root.download-link(self.text); }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    Action {
+                        text: "Add";
+                        enabled: input.text != "";
+                        clicked => { root.download-link(input.text); }
+                    }
+                }
+            }
+        }
+
+        Flickable {
+            vertical-stretch: 1;
+            content-height: list.preferred-height;
+            list := VerticalLayout {
+                alignment: start;
+                for job[i] in root.jobs: JobRow {
+                    job: job;
+                    act => { root.act(i); }
+                }
+            }
+        }
+
+        Text { text: root.note; color: Theme.muted; font-size: 11px; wrap: word-wrap; }
+    }
+}

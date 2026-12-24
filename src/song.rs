@@ -30,11 +30,13 @@ pub struct Source {
     pub picture: String,
     pub sound: String,
     pub headers: String,
+    /// YouTube refuses an address that is used before this time, in seconds since 1970.
+    pub ready: u64,
     /// The song that the site itself names.
     pub listed: Option<Song>,
 }
 
-const FIELDS: &str = "@S%(.{title,duration,is_live,width,height,url,http_headers,requested_formats,track,artist,artists,album})j";
+const FIELDS: &str = "@S%(.{title,duration,is_live,width,height,url,http_headers,requested_formats,available_at,track,artist,artists,album})j";
 
 /// Starts yt-dlp to get the addresses. The caller keeps the process, to stop it when they are not needed.
 pub fn open(url: &str, s: &crate::Settings, end: impl FnOnce(Result<Source, String>) + Send + 'static) -> Result<Child, String> {
@@ -50,6 +52,8 @@ pub fn open(url: &str, s: &crate::Settings, end: impl FnOnce(Result<Source, Stri
         let error = thread::spawn(move || queue::lines(err).filter(|l| l.starts_with("ERROR:")).last().map(|l| queue::reason(&l)));
         let found = queue::lines(out).find_map(|l| Some(parse_source(&serde_json::from_str(l.strip_prefix("@S")?).ok()?)));
         let found = found.map(|f| f.map(|mut s| {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+            thread::sleep(Duration::from_secs((s.ready + 1).saturating_sub(now).min(20)));
             // Not all sites tell the size of the picture.
             if s.info.width == 0 && !s.picture.is_empty() {
                 if let Ok(i) = media::probe(s.picture.as_ref()) {
@@ -73,6 +77,7 @@ fn parse_source(v: &Value) -> Result<Source, String> {
         return Err("This does not work with live videos".into());
     }
     let parts = v["requested_formats"].as_array().filter(|p| !p.is_empty());
+    let ready = parts.into_iter().flatten().chain([v]).filter_map(|p| p["available_at"].as_u64()).max().unwrap_or(0);
     let (picture, sound) = parts.map_or((v, v), |p| (&p[0], &p[p.len() - 1]));
     let address = |v: &Value| Some(text(&v["url"])).filter(|u| u.starts_with("https://") || u.starts_with("http://"));
     let sound_url = address(sound).ok_or("This video has no sound that the app can read")?;
@@ -91,12 +96,25 @@ fn parse_source(v: &Value) -> Result<Source, String> {
         picture: address(picture).unwrap_or_default(),
         sound: sound_url,
         headers,
+        ready,
         listed: (!track.is_empty()).then(|| Song { title: track, artist: artist.unwrap_or(text(&v["artist"])), album: text(&v["album"]), link: String::new() }),
     })
 }
 
 /// None means that Shazam does not know the sound at this moment.
 pub fn find(source: &Source, at: f64) -> Result<Option<Song>, String> {
+    let sound = listen(source, at).or_else(|e| {
+        // A site can refuse one time and then accept.
+        if !e.contains("403") {
+            return Err(e);
+        }
+        thread::sleep(Duration::from_secs(3));
+        listen(source, at)
+    })?;
+    if sound.iter().all(|s| s.unsigned_abs() < 40) { Ok(None) } else { ask(&sound) }
+}
+
+fn listen(source: &Source, at: f64) -> Result<Vec<i16>, String> {
     let mut c = media::ffmpeg()?;
     media::headers(&mut c, &source.headers);
     let mut child = c.args(["-ss", &format!("{at:.3}"), "-t", &PART.to_string(), "-i", &source.sound])
@@ -123,10 +141,7 @@ pub fn find(source: &Source, at: f64) -> Result<Option<Song>, String> {
     if samples.len() < RATE * 3 {
         return Err(error.join().ok().flatten().unwrap_or("Could not read the sound of this video".into()));
     }
-    if samples.iter().all(|s| s.unsigned_abs() < 40) {
-        return Ok(None);
-    }
-    ask(&samples)
+    Ok(samples)
 }
 
 fn ask(samples: &[i16]) -> Result<Option<Song>, String> {
@@ -305,11 +320,11 @@ mod tests {
         assert_eq!(parse_song(&v), Some(Song { title: "Song".into(), artist: "Band".into(), album: "Disc".into(), link: "https://www.shazam.com/track/1/song".into() }));
         assert_eq!(parse_song(&json!({"matches": []})), None);
 
-        let v = json!({"title": "T", "duration": 60, "width": 640, "height": 360, "track": "Song", "artists": ["A", "B"],
+        let v = json!({"title": "T", "duration": 60, "width": 640, "height": 360, "available_at": 7, "track": "Song", "artists": ["A", "B"],
             "requested_formats": [{"url": "https://a/v", "width": 640, "height": 360}, {"url": "https://a/s", "http_headers": {"Referer": "https://a/", "X": "a\r\nb"}}]});
         let s = parse_source(&v).unwrap();
         assert_eq!((s.picture.as_str(), s.sound.as_str(), s.headers.as_str()), ("https://a/v", "https://a/s", "Referer: https://a/\r\n"));
-        assert_eq!(s.listed.unwrap().artist, "A, B");
+        assert_eq!((s.ready, s.listed.unwrap().artist.as_str()), (7, "A, B"));
         assert!(parse_source(&json!({"duration": 5, "url": "file:///etc/passwd"})).is_err());
         assert!(parse_source(&json!({"is_live": true, "duration": 5, "url": "https://a"})).is_err());
     }
@@ -331,6 +346,6 @@ mod tests {
             }
             _ => Source { sound: std::env::var("FILE").unwrap(), ..Default::default() },
         };
-        println!("{:?}", find(&source, at));
+        println!("{:?}", find(&source, at).unwrap());
     }
 }

@@ -47,7 +47,11 @@ fn run(mut c: Command, seconds: f64, report: &dyn Fn(f32), cancel: &AtomicBool) 
     c.stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = c.spawn().map_err(|e| format!("Cannot start ffmpeg: {e}"))?;
     let (out, err) = (child.stdout.take().unwrap(), child.stderr.take().unwrap());
-    let error = thread::spawn(move || lines(err).last());
+    // The last line alone often says only "I/O error". The lines before it hold the cause.
+    let error = thread::spawn(move || {
+        let all: Vec<String> = lines(err).collect();
+        all[all.len().saturating_sub(3)..].join(" / ")
+    });
     for line in lines(out) {
         if cancel.load(Relaxed) {
             let _ = child.kill();
@@ -59,7 +63,7 @@ fn run(mut c: Command, seconds: f64, report: &dyn Fn(f32), cancel: &AtomicBool) 
     }
     let done = child.wait().is_ok_and(|s| s.success());
     let error = error.join().unwrap_or_default();
-    if cancel.load(Relaxed) { Err("Stopped".into()) } else if done { Ok(()) } else { Err(error.unwrap_or("ffmpeg stopped".into())) }
+    if cancel.load(Relaxed) { Err("Stopped".into()) } else if done { Ok(()) } else { Err(if error.is_empty() { "ffmpeg stopped".into() } else { error }) }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -189,7 +193,7 @@ pub fn export(input: &Path, output: &Path, e: &Edit, report: &dyn Fn(f32), cance
         if e.kind == Kind::Video {
             c.args(["-c:v", "libx264", "-preset", if rate.is_some() { "medium" } else { "veryfast" }]);
             match rate {
-                Some(bits) => c.args(["-b:v", &bits.to_string(), "-pass", &pass.to_string(), "-passlogfile"]).arg(&log),
+                Some(bits) => c.args(["-b:v", &bits.to_string(), "-pass:v", &pass.to_string(), "-passlogfile:v"]).arg(&log),
                 None => c.args(["-crf", "18"]),
             };
         }

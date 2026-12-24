@@ -122,7 +122,11 @@ The copy button next to a failed download copies a report. The report contains t
 
     cargo test
 
-## Licenses of included files
+## License
+
+tabrip uses the GNU General Public License, version 3. Refer to `LICENSE`.
+
+Licenses of included files:
 
 - Icons: Lucide, ISC license. Refer to `ui/icons/LICENSE`.
 - Font: Inter, SIL Open Font License. Refer to `ui/fonts/LICENSE.txt`.

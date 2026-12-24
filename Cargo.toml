@@ -1,6 +1,7 @@
 [package]
 name = "tabrip"
 version = "0.4.2"
+license = "GPL-3.0-only"
 edition = "2024"
 publish = false
 

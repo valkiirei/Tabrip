@@ -110,9 +110,9 @@ To show a sample video page, run this command:
 
 Install NSIS, then run this command:
 
-    makensis -DEXE=<full path to tabrip.exe> -DVERSION=0.4.0 -DOUT=tabrip-setup.exe installer/tabrip.nsi
+    makensis -DEXE=<full path to tabrip.exe> -DVERSION=0.4.1 -DOUT=tabrip-setup.exe installer/tabrip.nsi
 
-For the app update, publish a GitHub release with the tag `v0.4.0` and the file `tabrip.exe`. The app compares the SHA-256 checksum from GitHub with the file.
+For the app update, publish a GitHub release with the tag `v0.4.1` and the file `tabrip.exe`. The app compares the SHA-256 checksum from GitHub with the file.
 
 ## Problem reports
 
